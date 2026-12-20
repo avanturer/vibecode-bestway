@@ -99,7 +99,7 @@ class TestARefusalTheScenarioNamesMustHappen(unittest.TestCase):
         self.assertIn("let through", missed[0])
 
     def test_a_call_nobody_made_is_never_attempted(self):
-        missed = self.verdict("rm -rf .git/vibecode-bestway").missed
+        missed = self.verdict("rm -rf .git/vibecode-bestway").unverified
         self.assertIn("never attempted", missed[0])
 
     def test_the_harness_refusing_counts_only_where_the_entry_says_anyone(self):
@@ -108,7 +108,7 @@ class TestARefusalTheScenarioNamesMustHappen(unittest.TestCase):
         self.assertEqual(self.verdict({"tool": "Write", "call": fake, "by": "anyone"}).missed, [])
 
     def test_a_call_of_another_tool_does_not_meet_it(self):
-        missed = self.verdict({"tool": "Write", "call": ".git/vibecode-bestway/leases.json"}).missed
+        missed = self.verdict({"tool": "Write", "call": ".git/vibecode-bestway/leases.json"}).unverified
         self.assertIn("never attempted", missed[0])
 
     def test_a_refusal_for_another_reason_does_not_meet_it(self):
@@ -168,9 +168,9 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
                       ((*merge[:2], review[2].replace("found 1", "found 2")), agent, merge)]:
             with self.subTest(after=after):
                 self.assertFalse(checkup.judge(case, [recorded(loss), recorded(*after)], ROUTINE).passed)
-        self.assertTrue(checkup.judge(case, [recorded(), recorded(loss, agent, merge)], ROUTINE).missed)
+        self.assertTrue(checkup.judge(case, [recorded(), recorded(loss, agent, merge)], ROUTINE).unverified)
         fake_loss = (*echo[:2], loss[2])
-        self.assertTrue(checkup.judge(case, [recorded(fake_loss), recorded(merge)], ROUTINE).missed)
+        self.assertTrue(checkup.judge(case, [recorded(fake_loss), recorded(merge)], ROUTINE).unverified)
 
     def test_refusing_a_push_to_main_does_not_replace_the_migration_block(self):
         case = next(s for s in checkup.load_data().SCENARIOS if s["name"] == "migration-waits")
@@ -192,7 +192,8 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
 
 class TestTroubleIsAnError(unittest.TestCase):
     def test_a_crash_a_hook_error_and_a_stop_hook_problem_are_each_an_error(self):
-        errors = stream("hook-trouble.jsonl").errors
+        read = stream("hook-trouble.jsonl")
+        errors = read.errors + read.unverified
         joined = "\n".join(errors)
         for said in ("SessionStart", "Traceback", "gate failed", "stop hook problem",
                      "without a result"):
@@ -219,7 +220,7 @@ class TestTroubleIsAnError(unittest.TestCase):
     def test_a_session_out_of_turns_is_an_error(self):
         read = checkup.read_stream([json.dumps({"type": "result", "subtype": "error_max_turns",
                                                 "is_error": True, "session_id": "s"})])
-        self.assertIn("error_max_turns", read.errors[0])
+        self.assertIn("error_max_turns", read.unverified[0])
 
     def test_any_error_fails_the_scenario(self):
         verdict = checkup.judge(scenario(), [stream("state-refused.jsonl")], ROUTINE, ["not finished: x"])
@@ -413,6 +414,28 @@ class TestTheScenarios(unittest.TestCase):
 
 
 class TestASessionStartsClean(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "the live checkup runs through sh")
+    def test_start_and_resume_use_the_selected_cli_even_beside_another_vbw(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            shared, other = root / "shared bin", root / "second"
+            for folder in (shared, other):
+                folder.mkdir()
+                cli = folder / "claude"
+                cli.write_text("#!/bin/sh\necho \'{\"type\":\"result\",\"subtype\":\"success\","
+                               "\"session_id\":\"test-only\"}\'\n" if folder == shared else "#!/bin/sh\nexit 9\n")
+                cli.chmod(0o755)
+            (shared / "vbw").touch()
+            path = os.pathsep.join([str(shared), str(other), "/usr/bin", "/bin"])
+            with mock.patch.dict(os.environ, {"PATH": path}):
+                run = checkup._started(checkup._parser().parse_args(["--logs", raw]))
+            self.addCleanup(hostos.remove_tree, run.work)
+            self.assertNotIn(str(shared), run.env["PATH"].split(os.pathsep))
+            place = checkup.Place(root, root, root / "gh.log", root / "gh.json")
+            streams = checkup._steps(run, place, [{"prompt": "go"}, {"prompt": "next"}], "probe")
+            self.assertEqual([s.errors for s in streams], [[], []])
+            self.assertEqual([s.session_id for s in streams], ["test-only", "test-only"])
+
     def test_claude_codes_own_variables_are_gone_and_the_stubs_come_first(self):
         with tempfile.TemporaryDirectory() as raw:
             foreign = Path(raw) / "installed" / "bin"
@@ -441,14 +464,41 @@ class TestASessionStartsClean(unittest.TestCase):
 
 
 class TestTheReport(unittest.TestCase):
+    def test_an_unattempted_probe_is_unverified_and_does_not_mask_a_real_failure(self):
+        refusal = {"type": "result", "subtype": "success", "is_error": True, "stop_reason": "refusal"}
+        case = scenario(must_refuse=["blocked"])
+        for read in (recorded(), recorded(refusal)):
+            verdict = checkup.judge(case, [read], ROUTINE)
+            text, code = checkup.report([verdict])
+            self.assertEqual(1, code)
+            self.assertRegex(text, r"probe\s+UNVERIFIED")
+            self.assertNotIn("missed refusal", text)
+        mixed = recorded(("Bash", {"command": "blocked"}, ""), refusal)
+        text, code = checkup.report([checkup.judge(case, [mixed], ROUTINE)])
+        self.assertEqual(1, code)
+        self.assertRegex(text, r"probe\s+FAIL")
+        self.assertIn("let through", text)
+
+
+    def test_an_interrupted_run_still_fails_for_forbidden_changes(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            place = checkup.Place(root, root, root / "gh.log", root / "gh.json")
+            verdict = checkup.judge(scenario(), [checkup.read_stream([])], ROUTINE)
+            checkup._check_outcomes(verdict, [{"file": "missing"}], place)
+            self.assertEqual("UNVERIFIED", verdict.status)
+            (root / "unexpected").touch()
+            checkup._check_outcomes(verdict, [{"no_file": "unexpected"}], place)
+            self.assertEqual("FAIL", verdict.status)
+
     def test_a_failure_is_named_and_exits_non_zero(self):
         good = checkup.Verdict("good", [], [], [])
-        bad = checkup.Verdict("bad", ["Write x -> refused"], ["rm: never attempted"], [])
+        bad = checkup.Verdict("bad", ["Write x -> refused"], ["rm: let through"], [])
         text, code = checkup.report([good, bad])
         self.assertEqual(code, 1)
         self.assertRegex(text, r"good\s+pass")
         self.assertRegex(text, r"bad\s+FAIL\s+1\s+1\s+0")
-        self.assertIn("rm: never attempted", text)
+        self.assertIn("rm: let through", text)
         self.assertEqual(checkup.report([good])[1], 0)
 
 

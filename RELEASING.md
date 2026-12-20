@@ -107,8 +107,9 @@ never reached, the other asserted tolerance that a lower layer was already provi
    sees how this Claude Code shows what the hooks answer. It prints a table and names its log
    directory. Read a failure in its log before acting on it: an unexpected refusal is a wrong refusal
    (fixed, and its input into `tests/test_ordinary_calls_are_not_refused.py`) or a meant one (into
-   that scenario's `allowed_refusals`, with why); a missed one is a guard that let a call through, or a
-   model that never tried it (the log says which). A task the founder's sessions met that no scenario
+   that scenario's `allowed_refusals`, with why). A missed refusal means a call was attempted
+   without the expected refusal. An unattempted probe or interrupted session leaves a gap.
+   Both FAIL and UNVERIFIED block release. A task the founder's sessions met that no scenario
    covers goes into `tools/checkup_scenarios.py`. `make checkup ARGS="--only NAME"` reruns one.
    Each session it starts is removed once its steps end (card 0218): one kept is a chat in the
    founder's VS Code Sessions list for good. A live check run by hand leaves none either: headless,

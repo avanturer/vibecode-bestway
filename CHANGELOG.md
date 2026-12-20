@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.9.1
+
+- Codex spend reports include archived conversations and agents, even when a thread
+  spans both stores. Compressed logs are read with Python 3.14+ zstd support.
+  Unreadable logs produce an incomplete report. An explicit `--sessions` stays scoped.
+- The release checkup keeps the selected Claude executable when another plugin shares
+  its directory. It distinguishes missing evidence from failed checks. Both stop release.
+
 ## v4.9.0
 
 - Corporate messengers are read-only. Recognised writes are refused even with

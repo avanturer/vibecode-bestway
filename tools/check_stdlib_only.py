@@ -16,8 +16,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # Standard library from a later Python, imported only under a `ModuleNotFoundError` guard whose
-# fallback the tests hold to it: `tomllib` (3.11), read below it by `manifests._Toml`.
-_STDLIB_LATER = {"tomllib"}
+# fallback the tests cover. Codex archives use compression.zstd when available (3.14).
+_STDLIB_LATER = {"tomllib", "compression"}
 
 LOCAL = {"vibecode_bestway", "helpers"}
 

@@ -421,6 +421,58 @@ class TestCodexSpend(RepoCase):
         self.assertEqual(0, out.returncode, out.stderr)
         return out.stdout
 
+    def test_a_thread_can_span_both_stores_without_expanding_an_explicit_directory(self):
+        archive = self.sessions.parent / "archived_sessions"
+        archive.mkdir()
+        self.rollout("root", [self.usage("root", "r")])
+        self.rollout("child", [self.usage("child", "c")], parent="root")
+        self.rollout("nested", [self.usage("nested", "n")], parent="child")
+        args = ("--thread", "root", "--days", "0")
+        (self.sessions / "child.jsonl").rename(archive / "child.jsonl")
+        self.assertIn("45 tokens", self.report(*args))
+        self.assertIn("15 tokens", self.report(*args, "--sessions", str(self.sessions)))
+        (self.sessions / "root.jsonl").rename(archive / "root.jsonl")
+        (archive / "copy.jsonl").write_bytes((self.sessions / "nested.jsonl").read_bytes())
+        self.assertIn("45 tokens", self.report(*args))
+        self.assertIn("0 threads", self.report(*args, "--sessions", str(self.sessions)))
+
+    def test_an_unreadable_archive_is_not_an_empty_one(self):
+        self.rollout("root", [self.usage("root", "r")])
+        args = ("--thread", "root", "--days", "0")
+        self.assertNotIn("Incomplete", self.report(*args))
+        (self.sessions.parent / "archived_sessions").touch()
+        self.assertIn("Incomplete", self.report(*args))
+
+    def test_compressed_children_count_once_or_report_the_gap(self):
+        self.rollout("root", [self.usage("root", "r")])
+        self.rollout("agent", [self.usage("agent", "a")], parent="root")
+        args = ("--thread", "root", "--days", "0")
+        plain = self.sessions / "agent.jsonl"
+        zipped = plain.with_suffix(".jsonl.zst")
+        try:
+            from compression import zstd
+        except ImportError:
+            plain.rename(zipped)
+            report = self.report(*args)
+            self.assertIn("Incomplete", report)
+            self.assertIn("zstd", report)
+            return
+        zipped.write_bytes(zstd.compress(plain.read_bytes()))
+        self.assertIn("30 tokens", self.report(*args))
+        plain.unlink()
+        report = self.report(*args)
+        self.assertIn("30 tokens", report)
+        self.assertNotIn("Incomplete", report)
+        zipped.write_bytes(zipped.read_bytes()[:-3])
+        self.assertIn("Incomplete", self.report(*args))
+
+    def test_bad_compressed_header_does_not_hide_the_readable_requests(self):
+        self.rollout("root", [self.usage("root", "r")])
+        (self.sessions / "bad.jsonl.zst").write_bytes(b"not compressed")
+        report = self.report("--thread", "root", "--days", "0")
+        self.assertIn("15 tokens", report)
+        self.assertIn("Incomplete", report)
+
     def test_a_tree_counts_only_its_own_responses_once_and_splits_the_cache(self):
         main = self.usage("root", "r")
         self.rollout("root", [main, main, ("compacted", {"compaction_response_id": "r",
