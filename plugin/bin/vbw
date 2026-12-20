@@ -1101,6 +1101,10 @@ def _in_the_repository(args, ctx) -> int:
     if args.command in ("init", "adopt", "move-here") and config.profile(ctx) == config.CORP:
         print("corp keeps plugin records private. Use the linked workspace rules.", file=sys.stderr)
         return 1
+    if args.command == "project":
+        from vibecode_bestway import corp
+
+        return corp.project(ctx, args.replace)
     if args.command == "memory":
         return preferences.run(ctx, args)
     if args.command == "move-here":
@@ -1205,10 +1209,12 @@ def _freeze_parser(sub: argparse._SubParsersAction) -> None:
                         help="tests of behaviour that stays: green now, on the baseline's code")
 
 
-def _profile_parser(sub: argparse._SubParsersAction) -> None:
+def _profile_parsers(sub: argparse._SubParsersAction) -> None:
     profiled = sub.add_parser("profile", allow_abbrev=False, help="show or switch the clone's profile")
     profiled.add_argument("--workspace", help="link workspace rules and publication confirmations to a folder")
     profiled.add_argument("name", nargs="?", default="", choices=("", *config.PROFILES))
+    project = sub.add_parser("project", allow_abbrev=False, help="read the private corp project map")
+    project.add_argument("--replace", metavar="REVISION", help="replace that revision from UTF-8 stdin")
 
 
 def main() -> int:
@@ -1295,7 +1301,7 @@ def main() -> int:
     taken.add_argument("branch", help="the agent's branch, as its report or brief names it")
     sub.add_parser(
         "safetynet", help="what `make ci` lacks of the safety net, and the card filed for each")
-    _profile_parser(sub)
+    _profile_parsers(sub)
     sub.add_parser("move-here", help="move this tree's state folder and project settings off the 3.x names")
     switch = sub.add_parser(
         "set", help="change a gate switch the founder has asked for in their own words")

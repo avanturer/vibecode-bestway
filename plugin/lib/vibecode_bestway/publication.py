@@ -56,14 +56,17 @@ def capture(event: hookio.HookEvent) -> None:
             hostos.unlink(path)
 
 
-def _claim(event: hookio.HookEvent, action: str, word: str) -> str:
+def _claim(event: hookio.HookEvent, action: str, word: str, *, corporate: bool) -> str:
     """Issue a challenge or consume its grant under the same lock, storing no command or text."""
     path = _path(event)
     with store.file_lock(path.with_suffix(".lock")):
         record = store.read_json(path)
-        if _fresh(record) and record.get("approved") is True and record.get("action") == action:
-            hostos.unlink(path)
-            return ""
+        if _fresh(record) and record.get("action") == action:
+            if record.get("approved") is True:
+                hostos.unlink(path)
+                return ""
+            if corporate and record.get("code"):
+                return record["code"]
         code = secrets.token_hex(6)
         store.write_json(path, {"at": int(time.time()), "word": word, "code": code, "action": action})
         return code
@@ -277,6 +280,12 @@ def _visible(argv: list[str]) -> bool:
     return _remote(program, argv[1:])
 
 
+def _needs_guard(argv: list[str], bases: set[Path], promotes) -> bool:
+    if _visible(argv) or _history(argv) or promotes(argv):
+        return True
+    return _chat_command(argv) and any(workspace.corporate(str(p)) for p in bases)
+
+
 def _commands(line: str):
     lines = {line}
     for _ in range(shellcmd.MAX_DEPTH + 1):
@@ -429,7 +438,7 @@ def _targets(line: str, cwd: Path, promotes, places: set[Path]):
             for argv, bases, children in _steps(script, initial, places):
                 pending.extend(children)
                 places.update(bases)
-                if argv and (_visible(argv) or _history(argv) or promotes(argv)):
+                if argv and _needs_guard(argv, bases, promotes):
                     targets = _moved(bases, _directories(argv))
                     places.update(targets)
                     # Multiple possible locations only arise on indirect lines, refused before consent.
@@ -452,7 +461,11 @@ def _external(event: hookio.HookEvent, promotes, places: set[Path]) -> list[tupl
     cwd = Path(event.cwd)
     if event.tool_name != "Bash":
         name = event.tool_name.rsplit("__", 1)[-1]
-        return [([], cwd)] if "__" in event.tool_name and _PUBLIC.fullmatch(name) else []
+        if "__" in event.tool_name and _PUBLIC.fullmatch(name):
+            return [([], cwd)]
+        if _service_write(event.tool_name, _NOTEBOOK, _NOTEBOOK_READ) and workspace.corporate(event.cwd):
+            return [([], cwd)]
+        return []
     line = str(event.tool_input.get("command", ""))
     return list(_targets(line, cwd, promotes, places))
 
@@ -558,23 +571,90 @@ def _scopes(places: set[Path]) -> tuple[set[Path], bool, bool]:
     return roots, linked, corporate
 
 
+_MESSENGER = re.compile(
+    r"(?:^|[_./-])(?:slack|(?:microsoft[_-]?|ms[_-]?)?teams|mattermost|discord|telegram|"
+    r"rocket[._-]?chat|google[_-]?chat|zoom[_-]?chat|messenger|chat)(?:$|[_./-])", re.I
+)
+_CHAT_READ = re.compile(
+    r"(?:search|fetch|read|get|list|find)(?:_?(?:messages?|threads?|channels?|users?|"
+    r"teams?|chats?|files?|canvas|reactions|pins|conversations?|(?:channel_)?history|"
+    r"(?:thread_)?replies|(?:user_)?profile|info|permalink|(?:channel|chat)_?(?:messages?|members)))?"
+    r"|search_public(?:_and_private)?|conversations_(?:history|replies|list|info)", re.I
+)
+
+
+_NOTEBOOK = re.compile(r"(?:^|[_./-])jupyter(?:hub)?(?:$|[_./-])", re.I)
+_NOTEBOOK_READ = re.compile(
+    r"(?:get|list|read|inspect)_(?:servers?|sessions?|kernels?|notebooks?|cells?|files?|"
+    r"contents|outputs?|(?:server_|kernel_|session_)?status|cell_output|kernel_specs)", re.I
+)
+
+
+def _service_write(tool: str, service: re.Pattern, reads: re.Pattern) -> bool:
+    """Treat unknown operations on these services as writes."""
+    provider, _, operation = tool.rpartition("__")
+    # Some hosts put the service in the operation, others in the provider.
+    operation = operation.removeprefix("mcp_graph_")
+    prefix = service.match(operation)
+    if prefix:
+        operation = operation[prefix.end():]
+    elif not service.search(provider):
+        return False
+    return not reads.fullmatch(operation)
+
+
+def _chat_command(argv: list[str]) -> bool:
+    if not argv:
+        return False
+    program = shellcmd.program_name(argv[0])
+    if program in {"slack", "teams", "mattermost", "discord", "telegram", "mmctl"}:
+        return len(argv) < 2 or not _CHAT_READ.fullmatch(argv[1])
+    if program not in _SEND:
+        return False
+    return any(re.search(r"https?://(?:[\w.-]+\.)?(?:slack\.com|teams\.microsoft\.com|webhook\.office\.com|discord\.com|"
+                         r"api\.telegram\.org|chat\.googleapis\.com|graph\.microsoft\.com/[^/]+/(?:chats|teams))"
+                         r"(?:[/:?#]|$)", value, re.I) for value in argv[1:])
+
+
+def _thread_update(event: hookio.HookEvent) -> bool:
+    """Leave current-thread controls to Codex, including its goal consent rules."""
+    if not hookio.codex():
+        return False
+    fields = event.tool_input.keys()
+    if event.tool_name == "codex_app__update_up_next":
+        return "status" in fields and fields <= {"status", "history_summary", "result_ready"}
+    if event.tool_name == "goals__create_goal":
+        return "objective" in fields and fields <= {"objective", "token_budget"}
+    return event.tool_name == "goals__update_goal" and fields == {"status"}
+
+
+def _corp_actions(event: hookio.HookEvent, commands: list) -> list:
+    if _service_write(event.tool_name, _MESSENGER, _CHAT_READ) or any(_chat_command(argv) for argv, _ in commands):
+        hookio.deny_tool("Corporate messengers are read-only. Keep any draft in this chat.")
+    if _thread_update(event):
+        return []
+    return [(argv, target) for argv, target in commands if not _local_read(argv)]
+
+
 def guard(event: hookio.HookEvent, promotes) -> bool:
     """Also run outside Git. PermissionRequest may defer to Codex, never spend or vouch."""
     places = {Path(event.cwd or ".")}
     commands = _external(event, promotes, places)
-    if not commands:
+    if not commands and not _service_write(event.tool_name, _MESSENGER, _CHAT_READ):
         return False
     roots, linked, corporate = _scopes(places)
     if not roots:
         return False
-    skip = _local_read if corporate else _history
-    commands = [(argv, target) for argv, target in commands if not skip(argv)]
+    if corporate:
+        commands = _corp_actions(event, commands)
+    else:
+        commands = [(argv, target) for argv, target in commands if not _history(argv)]
     if not commands:
         return False
     if event.event_name == "PermissionRequest":
         return True
     _check(event, commands, roots, linked)
-    _confirm(event, roots.pop(), *commands[0])
+    _confirm(event, roots.pop(), *commands[0], corporate=corporate)
     return True
 
 
@@ -621,7 +701,7 @@ def _merge_consent(event: hookio.HookEvent, target: Path) -> None:
     config.spend_word(ctx, config.APPROVE_MERGE, founder.chat_of(ctx, event.session_id))
 
 
-def _confirm(event: hookio.HookEvent, root: Path, argv: list[str], target: Path) -> None:
+def _confirm(event: hookio.HookEvent, root: Path, argv: list[str], target: Path, *, corporate: bool) -> None:
     word = "+publish"
     if _history(argv):
         _, verb, args = gitpolicy.split_git(argv)
@@ -630,11 +710,11 @@ def _confirm(event: hookio.HookEvent, root: Path, argv: list[str], target: Path)
         if not hookio.common_dir_of(str(target)):
             hookio.deny_tool("Run the commit inside the verified checkout.")
         word = "+commit"
-    code = _claim(event, _action(event, root, target, word), word)
+    code = _claim(event, _action(event, root, target, word), word, corporate=corporate)
     if code:
         hookio.deny_tool("Stop. Show the user the exact action, target, visible content, revision, "
                          "checks and risks. Only their separate reply approves this call once "
-                         f"within ten minutes: {word} {code}")
+                         f"within ten minutes of issue: {word} {code}")
     if _gitlab_merge(event.tool_name, argv):
         _merge_consent(event, target)
     if gitpolicy.split_git(argv)[1] == "push" and not hookio.common_dir_of(str(target)):

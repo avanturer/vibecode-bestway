@@ -285,6 +285,7 @@ def main() -> None:
         rules, where = workspace.context(event.cwd)
         if workspace.corporate(event.cwd):
             rules += corp.AGENT
+            where += corp.guides()
     hookio.emit_context("SubagentStart", where + brief,
                         limit=min(BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000 + len(scope) + len(rules),
                                   hookio.MAX_ADDITIONAL_CONTEXT_CHARS),

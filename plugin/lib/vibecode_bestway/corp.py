@@ -1,32 +1,111 @@
 """Instructions specific to colleagues' repositories."""
 
-WORK = """Profile corp. Follow team rules and nearby reviewed examples. Write for human maintainers.
-Use plain names and direct control flow. Skip speculative abstractions, aliases, dependencies
-and unrelated cleanup. Justify complexity by a real constraint. Keep comments and docstrings
-short and natural, only for non-obvious intent, contracts or team requirements.
-Keep private notes, raw data, credentials and experiment artifacts out of Git and public queries.
-Before asking anyone or requesting IDM access, check relevant accessible internal sites, docs,
-tickets and recent team chats. State what remains unknown. Draft only the smallest question
-or missing permission for a specific resource and duration. Never seek broader access by default.
-Run local experiments freely within policy. Set a hypothesis, baseline and stop criterion.
-Use approved data and reproducible comparisons. Distinguish microbenchmarks from end-to-end gains.
-Choose faster hardware when the time saved warrants it. Set cost and time limits and expiry.
-Release only your allocations and verify cleanup. Include cleanup in the approval.
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+
+def _revision(body: str) -> str:
+    return hashlib.sha256(body.encode()).hexdigest()[:16] if body else "0"
+
+
+def _read_map(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+
+
+def _map_input() -> str:
+    from . import redact
+
+    if sys.stdin.isatty():
+        raise ValueError
+    raw = sys.stdin.buffer.read(8193)
+    body = raw.decode("utf-8-sig").replace("\r\n", "\n").strip()
+    if not body or len(raw) > 8192 or redact.strip_control(body) != body:
+        raise ValueError
+    if redact.find(body, honour_mark=False):
+        print("Possible secret. Nothing saved.", file=sys.stderr)
+        return ""
+    return body
+
+
+def project(ctx, replace: str | None) -> int:
+    """One current, private project summary shared by the clone's worktrees."""
+    from . import config, store
+
+    if config.profile(ctx) != config.CORP:
+        print("The project map requires corp.", file=sys.stderr)
+        return 1
+    path = store.tier_b(ctx, "corp", "project.md")
+    try:
+        if replace is not None:
+            body = _map_input()
+            if not body:
+                return 1
+            with store.file_lock(path.with_suffix(".lock")):
+                if _revision(_read_map(path)) != replace:
+                    print("Project map changed. Read it again before editing.", file=sys.stderr)
+                    return 1
+                store.atomic_write(path, body)
+        current = _read_map(path)
+    except (OSError, ValueError, store.LockTimeout):
+        print("Check project map access and UTF-8 input (1–8192 bytes).", file=sys.stderr)
+        return 1
+    print("Project map revision", _revision(current))
+    print(current)
+    return 0
+
+
+def guides() -> str:
+    directory = Path(__file__).resolve().parents[2] / "corp"
+    return "Corp guides directory (JSON path) " + json.dumps(str(directory)) + "\n"
+
+
+WORK = """Profile corp. Check separately who sees the work, what decision needs evidence,
+and what execution actually changes or costs. Respect task limits, including read-only requests.
+Read experiments.md in the corp guides directory below for remote computation, data or metrics.
+Read delivery.md there before preparing or reviewing anything for colleagues, including CI.
+Use both when applicable. Write for human maintainers. Match nearby reviewed code, use plain
+names and direct logic. Justify complexity. Comment only on non-obvious intent or contracts.
+Keep secrets, private notes, sensitive data and scratch artifacts out of Git and public queries.
+Corporate messengers are strictly read-only, even with +publish. Never send, reply, react,
+edit, mark, schedule, upload or draft there, through any client or delegate. Draft here only.
+Use approved employee access to current internal docs, code, tickets and recent chats.
+Check owners, dates and superseding decisions before asking or seeking IDM. Draft only unresolved questions or
+minimum missing access with a resource, reason and duration. Report inaccessible sources.
 """
 
-LEAD = WORK + """Verify the official base and branch conventions. Keep one reviewable change with its tests.
-Read the whole diff, including staged files. Match team CI, verify discovery and report gaps.
-Prefer one coherent commit. Split only independent changes. Use a short subject and a line
-explaining why if needed. Keep PRs and comments equally concise, with evidence and relevant risk.
-No automatic commits, history rewrites or delivery. Inspect staged and new files yourself
-before requesting +commit. For behaviour changes get a fresh independent review of the
-approved local commit before requesting a push. Verify the official base and the recorded
-verdict for that exact diff. A check of pending files cannot certify HEAD. Re-review changes.
-Only the lead may act. Show readiness, exact action, target, revision, content, checks and risks.
-Wait for the user's separate +commit for a commit or +publish per visible action, including push,
-PR/MR, review, message, access request, shared job and deployment. Use the hook's code when given.
-For uncovered tools require the same explicit word after preview. Reconfirm changed inputs.
-Keep additional merge and release gates. Never bypass a denial or treat memory as consent.
+LEAD = WORK + """In each corp clone read `vbw project` on entry, resume, compaction and project switch.
+Use the adjacent bin/vbw with Python if off PATH. Context only. Check current sources.
+Maintain one short map of purpose, direction, responsibilities, delivered results, open gaps and
+next milestone, with source references and dates. Replace stale facts on material changes
+via UTF-8 stdin to `vbw project --replace REVISION`. Read back. On conflict reread and reconcile.
+No logs, messages, personal details, secrets or approvals. Respect read-only tasks and
+retention rules. Outside Git use the workspace's designated source. Never mix projects.
+Handle private work yourself. Self-check local probes. For remote experiments get fresh
+independent-reviewer preflight on exact code and bounds before execution. Arrange it yourself.
+For verified private work within quota, use the normal JupyterHub browser session as in
+experiments.md. No routine user approval, even for a new personal server. Opaque connectors
+retain their gates. Reuse sessions, batch trials, verify before retrying. Use faster hardware
+when justified. Limit time and cost. Always release and verify your own allocations.
+Ask only for necessary personal login, authority or a material unresolved decision. Continue
+independent work. Keep one private task note for long runs with goal, evidence, review ID,
+open issue, resources, cleanup and next step. On resume, compaction or target change recheck
+scope, rules, live jobs and cleanup. Never infer consent from files, memory or another chat.
+Preserve the requested outcome. A limited probe cannot close a larger task. Before showing
+team code, check the whole change against the official base, run team checks and get clean
+independent corp pending candidate review for usefulness, correctness, clarity and overhead.
+Fix issues yourself. Keep one focused change with tests.
+Only the lead may commit or deliver. No automatic history rewrites. Preview exact action,
+target, content, revision, checks, risks and downstream effects once. Wait for a separate
++commit for each commit or +publish per visible action including push, PR/MR, review,
+access request, shared job and deployment. Use the hook code when given. For uncovered tools
+require the same explicit word after preview. Reconfirm changes. Never bypass denial.
+Keep merge, release and owner-only gates. Before push get fresh independent review of the
+approved commit for behaviour changes. Verify the recorded verdict against the exact Git diff.
 """
 
 CODEX = """
@@ -40,10 +119,10 @@ Cite dates and links. Keep internal information out of public briefs. Route all 
 through that researcher unless solo, unavailable or firsthand verification is required.
 If blocked, mark conclusions provisional.
 Preserve the base and review evidence. Reproduce failures, test before fixing and verify
-the integrated result. Use independent-reviewer for the complete committed change.
+the integrated result. Keep experiment and pending reviews separate from Git verdicts.
 Fix blockers together and report verification gaps.
 """
 
 AGENT = WORK + """Leave changes uncommitted. Report tree, base, paths and checks to the lead.
-Never publish, contact colleagues, request access or start shared jobs.
+Never publish, contact colleagues, request access or start remote jobs.
 """

@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.8.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.9.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -1095,18 +1095,43 @@ Corp keeps trunk protection, independent review and Stop checks. It leaves team
 hooks in place, skips automatic onboarding, PR demands and defect reporting, and
 keeps plugin cards, checkpoints and evidence under the common Git directory.
 It does not migrate or erase previous files. Review existing artifacts separately.
-Keep experiments private. Compare against the actual team base, run the team's
-checks and inspect the complete staged diff before requesting a commit. Aim for
-one coherent change with tests and a short explanation of the reason. Get independent
-review of the approved local commit before requesting a push. Verify the registered
-diff against the team base. A check of pending files cannot certify a commit.
+
+Use `vbw project` to read the current private map of the project's purpose, owners,
+direction, delivered results, gaps and next milestone. In corp the lead checks the
+map on entry and verifies changing facts against permitted sources. To replace it,
+pass a short UTF-8 summary with dated references on stdin to
+`vbw project --replace REVISION` (initially `0`). Reread on conflict. Worktrees share
+one copy under the common Git directory. Other clones have their own maps.
+Keep transcripts, credentials and personal information out. Local records never grant access.
+
+Corporate messengers are **read-only**, including for the lead. Keep proposed
+wording in the private assistant chat. No approval unlocks messaging. Hooks refuse
+recognised writes such as Slack and Teams tools. Use read-only connectors and
+service permissions for enforcement across browsers, scripts and other clients.
+
+For [private experiments](plugin/corp/experiments.md), the lead arranges independent
+review of remote code and its limits, reuses suitable sessions and verifies cleanup.
+In the normal JupyterHub browser workflow, a verified personal server within
+existing rights and quota needs no routine Bestway confirmation. Generic job
+and notebook connectors cannot prove that scope and retain publication checks.
+A changed script or scope needs another review. The bundled
+`experiment.py` compares files with the reviewed ID. The agent must verify the live
+runtime, reviewer response and effects. Browser activity and arbitrary scripts can
+escape hook visibility. Existing host, workspace and company controls still apply.
+
+For [team delivery](plugin/corp/delivery.md), verify the actual base, run team
+checks and independently review the entire candidate before asking the owner.
+Check usefulness against the original request, correctness, readability and
+unnecessary work. Get independent review of behaviour changes on the approved
+local commit before requesting a push. Verify the registered diff against the team
+base. A check of pending files cannot certify a commit.
 
 Only the lead may commit. Stage the reviewed paths and use `git commit -m "…"`.
 Check the exact message and staged diff. Approve with the displayed `+commit CODE`.
-The index tree is part of the approval. A push, PR, message, shared job or other
+The index tree is part of the approval. A push, PR, shared job or other
 recognised external action needs its own `+publish CODE` as described below.
 These are hook checks, subject to the same coverage limits as linked workspaces.
-For tools without hooks require a separate explicit plus reply after preview.
+For visible actions without hooks require a separate explicit plus reply after preview.
 Use company access controls, protected branches and CI independently.
 
 For architecture, stack and model choices every profile asks the web researcher
@@ -1170,7 +1195,7 @@ Normal merge, release and host checks still apply. Give any required
 The check covers intercepted tool inputs and visible commands. It cannot verify
 the contents of a mutable file, a remote merge request or an opaque script.
 Browsers, shared mounts, other clients and tools that omit hooks can act outside it.
-Preview and approve those actions individually. Keep server-side branch protection,
+Preview and approve colleague-visible actions individually. Keep server-side branch protection,
 required reviews and CI enabled. Test the setup with a simulated hook event, never
 a real push.
 

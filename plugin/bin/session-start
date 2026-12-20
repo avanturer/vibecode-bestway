@@ -506,6 +506,8 @@ def _start_repository(event: hookio.HookEvent) -> GitContext:
         if not corporate:
             selfupdate.activity()
         rules, where = workspace.context(cwd)
+        if corporate:
+            where += corp.guides()
         style = _corp_style() if corporate else _the_style()
         if style or rules:
             hookio.emit_context("SessionStart", where, lead=rules + style)
@@ -699,7 +701,7 @@ def _send_board(ctx: GitContext, event: hookio.HookEvent, body: str) -> None:
     rules, where = workspace.context(event.cwd or os.getcwd())
     corporate = config.profile(ctx) == config.CORP
     lead = _corp_style() if corporate else _the_style()
-    data = where + (restored + body if corporate else body + restored)
+    data = where + (corp.guides() + restored + body if corporate else body + restored)
     hookio.emit_context("SessionStart", data, lead=rules + lead + (RESTORE_CHECK if restored else ""))
 
 
