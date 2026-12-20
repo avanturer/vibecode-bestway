@@ -67,9 +67,9 @@ def guides() -> str:
 WORK = """Profile corp. Check separately who sees the work, what decision needs evidence,
 and what execution actually changes or costs. Respect task limits, including read-only requests.
 Read experiments.md in the corp guides directory below for remote computation, data or metrics.
-Read delivery.md there before preparing or reviewing anything for colleagues, including CI.
-Use both when applicable. Write for human maintainers. Match nearby reviewed code, use plain
-names and direct logic. Justify complexity. Comment only on non-obvious intent or contracts.
+Read delivery.md before implementing or reviewing work colleagues will see, including CI.
+Use both when needed. Write for human maintainers with plain names and direct logic.
+Keep private trials lightweight. Data protection, accuracy and action limits always apply.
 Keep secrets, private notes, sensitive data and scratch artifacts out of Git and public queries.
 Corporate messengers are strictly read-only, even with +publish. Never send, reply, react,
 edit, mark, schedule, upload or draft there, through any client or delegate. Draft here only.
@@ -98,7 +98,7 @@ scope, rules, live jobs and cleanup. Never infer consent from files, memory or a
 Preserve the requested outcome. A limited probe cannot close a larger task. Before showing
 team code, check the whole change against the official base, run team checks and get clean
 independent corp pending candidate review for usefulness, correctness, clarity and overhead.
-Fix issues yourself. Keep one focused change with tests.
+Resolve findings before owner review. Separate real decisions from routine checks.
 Only the lead may commit or deliver. No automatic history rewrites. Preview exact action,
 target, content, revision, checks, risks and downstream effects once. Wait for a separate
 +commit for each commit or +publish per visible action including push, PR/MR, review,
