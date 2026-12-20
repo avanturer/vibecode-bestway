@@ -101,8 +101,11 @@ never reached, the other asserted tolerance that a lower layer was already provi
 4. **`make checkup` green, on the founder's machine** (decision 0130). Live headless sessions of this
    tree's plugin, two at a time, on throwaway repositories with a stub `gh` and a bare `origin`: a feature
    and its pull request, a bug fixed test first and merged on `+merge`, secrets, a migration that waits
-   for `+migration`, two sessions on one file, long shell work, the plugin's state written many ways, a
-   path with a space. About twenty minutes and a few dollars of the founder's login, which is why it
+   for `+migration`, two sessions on one file, long shell work, plugin state and a path with
+   a space. The Make target first runs the twelve state inputs against the real hook on stdin.
+   The live state session must show the plugin refusing Write and Bash, Claude Code refusing
+   a sensitive file and an ordinary note saved. Both parts are required. The live sessions take
+   about twenty minutes and a few dollars of the founder's login, which is why the live run
    is no part of `check-fast`: the replay asks the parsers about calls, and this is the only step that
    sees how this Claude Code shows what the hooks answer. It prints a table and names its log
    directory. Read a failure in its log before acting on it: an unexpected refusal is a wrong refusal

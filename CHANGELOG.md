@@ -7,6 +7,9 @@
   Unreadable logs produce an incomplete report. An explicit `--sessions` stays scoped.
 - The release checkup keeps the selected Claude executable when another plugin shares
   its directory. It distinguishes missing evidence from failed checks. Both stop release.
+  When Claude declined the entire state scenario, none of its checks ran. The twelve inputs
+  now go directly to the hook. A live session still has to demonstrate both sources of
+  refusals and a successful write.
 
 ## v4.9.0
 

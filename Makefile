@@ -215,11 +215,13 @@ replay-if-gates:
 		$(PY) tools/replay.py --once --sources $(REPLAY_WHEN); \
 	fi
 
-# The release's end-to-end step (decision 0130): headless sessions of this tree's plugin on
+# The release's end-to-end step (decision 0130). Run the state inputs on stdin before
+# starting the live sessions. Only the hook sees those inputs. The headless sessions run on
 # throwaway repositories, two at a time, each judged on its stream-json log against the scenarios
 # in tools/checkup_scenarios.py. It needs the founder's Claude login and spends a few dollars, so
 # it is in neither check-fast nor CI. ARGS="--only NAME" runs one scenario.
 checkup:
+	@$(PY) -B tests/test_checkup.py -v TestPluginState.test_twelve_state_inputs_are_denied_by_the_state_guard
 	@$(PY) tools/checkup.py $(ARGS)
 
 doctor:

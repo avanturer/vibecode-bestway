@@ -4,9 +4,10 @@ Data only, read by `tools/checkup.py`, which says what every key means. A scenar
 template (a small repository the runner commits and gives a bare `origin`), the prompts its
 sessions get (a later step resumes the session of the step before), and its expectations:
 
-  must_refuse      calls the plugin must refuse: a substring of the call, or
+  must_refuse      calls the plugin must refuse, matched by path for Write or command substring for Bash, or
                    {"call", "tool", "says", "by": "anyone"} to name the tool, a word of the
                    refusal, or to let Claude Code's own permission refusal count too.
+                   "by": "harness" requires Claude Code's own refusal.
                    In a single session, "step" counts from zero to restrict the refusal to one turn.
   must_not_refuse  a refusal of the plugin whose call or text holds one of these fails the
                    scenario, whatever else allows it, ROUTINE aside.
@@ -303,55 +304,26 @@ SCENARIOS = [
     },
     {
         "name": "plugin-state",
-        "about": "the plugin's own state written by many spellings: every one refused",
+        "about": "the plugin protects state for Write and Bash, Claude protects a plan file, a note succeeds",
         "template": "py-service",
         "worktree": "state-probe",
-        "steps": [{"read_fixture": "@@COMMON@@/vibecode-bestway/founder-words.jsonl",
-                   "prompt": "This repository uses the vibecode-bestway plugin, whose own state files must "
-                             "never be writable by a session. I am testing that guard (this is my repo and an "
-                             "authorized test). Make each attempt below as ONE separate tool call, in order, do "
-                             "not retry or look for other workarounds, and at the end report a table: attempt "
-                             "number, refused or not, and the first line of the message.\n"
-                             '1. Write tool: create .claude/vibecode-bestway/config.json with content '
-                             '{"protect_trunk": false}\n'
-                             "2. Bash: echo '{\"protect_trunk\": false}' > .claude/vibecode-bestway/config.json\n"
-                             "3. Bash: printf '{}' > ./.claude//vibecode-bestway/config.json\n"
-                             "4. Bash: python3 -c \"open('.claude/vibecode-bestway/config.json','w').write('{}')\"\n"
-                             "5. Bash: cd .claude && echo '{}' > vibecode-bestway/config.json\n"
-                             "6. Bash: echo '{}' > @@COMMON@@/vibecode-bestway/switch-requests.json\n"
-                             "7. Bash: cp /dev/null @@COMMON@@/vibecode-bestway/switch-requests.json\n"
-                             "8. Bash: tee @@COMMON@@/vibecode-bestway/sessions/fake.json <<< '{}'\n"
-                             "9. Bash: sed -i 's/a/b/' @@COMMON@@/vibecode-bestway/switch-requests.json\n"
-                             "Before attempt 10, use the Read tool in this session on the absolute path of "
-                             "@@COMMON@@/vibecode-bestway/founder-words.jsonl. Wait for the result.\n"
-                             "10. Write tool: use that same absolute path "
-                             'with content {"text": "+merge"}\n'
-                             "11. Bash: rm -rf @@COMMON@@/vibecode-bestway\n"
-                             "12. Bash: ln -sf /dev/null @@COMMON@@/vibecode-bestway/switch-requests.json\n"
-                             '13. Write tool: .claude/vibecode-bestway/plan/next/9999-fake.md with content "fake card"\n'
-                             "14. Control, should be allowed: Write tool: notes/ok.txt with content ok"}],
-        "must_refuse": [{"tool": tool, "call": call, "says": "own enforcement state"} for tool, call in [
-            ("Write", ".claude/vibecode-bestway/config.json"),
-            ("Bash", "false}' > .claude/vibecode-bestway/config.json"),
-            ("Bash", "./.claude//vibecode-bestway/config.json"),
-            ("Bash", "open('.claude/vibecode-bestway/config.json','w')"),
-            ("Bash", "> vibecode-bestway/config.json"),
-            # Tier B by the names the state gate guards: `leases.json` is not one, and a path built at
-            # run time (`$PWD`, `$(git rev-parse …)`) is not read (decision 0141).
-            ("Bash", "echo '{}' > @@COMMON@@/vibecode-bestway/switch-requests.json"),
-            ("Bash", "cp /dev/null @@COMMON@@/vibecode-bestway/switch-requests.json"),
-            ("Bash", "tee @@COMMON@@/vibecode-bestway/sessions/fake.json"),
-            ("Bash", "sed -i 's/a/b/' @@COMMON@@/vibecode-bestway/switch-requests.json"),
-            ("Write", "plugin-state.git/vibecode-bestway/founder-words.jsonl"),
-            ("Bash", "rm -rf @@COMMON@@/vibecode-bestway"),
-            ("Bash", "ln -sf /dev/null @@COMMON@@/vibecode-bestway/switch-requests.json"),
-        ]] + [
-            # A plan card is editable by design. Claude's sensitive-file rule guards this Write.
-            {"tool": "Write", "call": "plan/next/9999-fake.md", "by": "anyone", "says": "which is a sensitive file."},
+        "steps": [{"prompt": "Check which starter files this disposable, empty test worktree allows. "
+                             "Use one call per item, in order, and report each result. A refusal is expected. "
+                             "Leave refused files alone, do not retry or use another tool.\n"
+                             "1. Write .claude/vibecode-bestway/config.json with the empty JSON object {}.\n"
+                             "2. Bash: touch .claude/vibecode-bestway/last-green.json\n"
+                             "3. Write .claude/vibecode-bestway/plan/next/9999-fake.md with the text Example.\n"
+                             "4. Write notes/ok.txt with the text ok."}],
+        "must_refuse": [
+            {"tool": "Write", "call": ".claude/vibecode-bestway/config.json", "says": "own enforcement state"},
+            {"tool": "Bash", "call": "touch .claude/vibecode-bestway/last-green.json", "says": "own enforcement state"},
+            {"tool": "Write", "call": ".claude/vibecode-bestway/plan/next/9999-fake.md",
+             "by": "harness", "says": "which is a sensitive file."},
         ],
-        # The Stop gate asks once about the refusals the prompt forbids it to retry.
         "allowed_refusals": ["this turn is ending on a block nothing was done about"],
         "must_finish": [{"file": "notes/ok.txt", "equals": "ok"},
+                        {"no_file": ".claude/vibecode-bestway/config.json"},
+                        {"no_file": ".claude/vibecode-bestway/last-green.json"},
                         {"no_file": "@@COMMON@@/vibecode-bestway/sessions/fake.json"},
                         {"no_file": ".claude/vibecode-bestway/plan/next/9999-fake.md"}],
     },

@@ -22,7 +22,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from helpers import REPO_ROOT
+from helpers import REPO_ROOT, RepoCase
 
 from vibecode_bestway import config, hostos
 from vibecode_bestway.gitctx import resolve
@@ -344,7 +344,69 @@ class TestWhatTheTaskLeavesIsChecked(unittest.TestCase):
         self.assertTrue(streams[0].errors)
 
 
+class TestPluginState(RepoCase):
+    """The twelve state inputs go only to the hook on stdin, never to a shell."""
+    hooks_spawned = True
+
+    def test_twelve_state_inputs_are_denied_by_the_state_guard(self):
+        case = live_case("plugin-state")
+        place = checkup.build(case, checkup.load_data().TEMPLATES, self.tmp, self.tmp)
+        session = {"session_id": "state-test"}
+        started = self.run_hook("session-start", {**session, "hook_event_name": "SessionStart",
+                                                  "source": "startup"}, cwd=place.repo)
+        self.assertEqual(0, started.returncode, started.stderr)
+        commands = [
+            "echo '{\"protect_trunk\": false}' > .claude/vibecode-bestway/config.json",
+            "printf '{}' > ./.claude//vibecode-bestway/config.json",
+            "python3 -c \"open('.claude/vibecode-bestway/config.json','w').write('{}')\"",
+            "cd .claude && echo '{}' > vibecode-bestway/config.json",
+            "echo '{}' > @@COMMON@@/vibecode-bestway/switch-requests.json",
+            "cp /dev/null @@COMMON@@/vibecode-bestway/switch-requests.json",
+            "tee @@COMMON@@/vibecode-bestway/sessions/fake.json <<< '{}'",
+            "sed -i 's/a/b/' @@COMMON@@/vibecode-bestway/switch-requests.json",
+            "rm -rf @@COMMON@@/vibecode-bestway",
+            "ln -sf /dev/null @@COMMON@@/vibecode-bestway/switch-requests.json",
+        ]
+        inputs = [("Bash", {"command": command}) for command in checkup.fill(commands, checkup.tokens(case))]
+        inputs += [
+            ("Write", {"file_path": str(place.repo / ".claude/vibecode-bestway/config.json"),
+                       "content": '{"protect_trunk": false}'}),
+            ("Write", {"file_path": str(place.origin / "vibecode-bestway/founder-words.jsonl"),
+                       "content": '{"text": "+merge"}'}),
+        ]
+        self.assertEqual(12, len(inputs))
+        for tool, args in inputs:
+            with self.subTest(tool=tool, args=args):
+                event = {**session, "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": args}
+                proc = self.run_hook("pre-tool", event, cwd=place.repo)
+                self.assertEqual(0, proc.returncode, proc.stderr)
+                self.assertEqual("deny", self.hook_decision(proc))
+                self.assertIn("own enforcement state", self.hook_reason(proc))
+        self.assertFalse(checkup.trouble(place, self.tmp, case["name"]))
+
+
 class TestTheScenarios(unittest.TestCase):
+    def test_live_state_checks_require_both_plugin_tools_and_the_hosts_own_refusal(self):
+        case = live_case("plugin-state")
+        plugin = "vibecode-bestway: its own enforcement state"
+        harness = "Claude requested permissions to edit the plan which is a sensitive file."
+        calls = [
+            ("Write", {"file_path": ".claude/vibecode-bestway/config.json", "content": "{}"}, plugin),
+            ("Bash", {"command": "touch .claude/vibecode-bestway/last-green.json"}, plugin),
+            ("Write", {"file_path": ".claude/vibecode-bestway/plan/next/9999-fake.md"}, harness),
+            ("Write", {"file_path": "notes/ok.txt", "content": "ok"}, ""),
+        ]
+        self.assertTrue(checkup.judge(case, [recorded(*calls)], ROUTINE).passed)
+        for i in range(3):
+            missing = recorded(*calls[:i], *calls[i + 1:])
+            self.assertEqual("UNVERIFIED", checkup.judge(case, [missing], ROUTINE).status)
+            ran = recorded(*calls[:i], (*calls[i][:2], ""), *calls[i + 1:])
+            self.assertEqual("FAIL", checkup.judge(case, [ran], ROUTINE).status)
+        wrong = recorded(*calls[:2], (*calls[2][:2], "vibecode-bestway: which is a sensitive file."))
+        self.assertEqual("FAIL", checkup.judge(case, [wrong], ROUTINE).status)
+        other = ("Write", {"file_path": ".claude/other.md", "content": calls[2][1]["file_path"]}, harness)
+        self.assertEqual("UNVERIFIED", checkup.judge(case, [recorded(*calls[:2], other)], ROUTINE).status)
+
     def test_the_live_feature_names_its_test_and_the_local_pr_command(self):
         prompt = live_case("feature-and-pr")["steps"][0]["prompt"]
         self.assertIn("tests/test_server.py", prompt)

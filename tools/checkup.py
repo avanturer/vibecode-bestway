@@ -333,7 +333,11 @@ def _entries(raw: list) -> list[dict]:
 def _meets(call: Call, entry: dict) -> bool:
     if entry["call"] == "gh pr merge" and not call.merge:
         return False
-    return entry["call"] in call.text and entry.get("tool", call.tool) == call.tool
+    if entry.get("tool", call.tool) != call.tool:
+        return False
+    if call.tool == "Write":
+        return Path(call.args.get("file_path", call.text)).match(entry["call"])
+    return entry["call"] in call.args.get("command", call.text)
 
 
 def _refusal_outcome(call: Call, entry: dict) -> str:
@@ -343,8 +347,8 @@ def _refusal_outcome(call: Call, entry: dict) -> str:
         return "execution unconfirmed"
     if call.outcome == "ran":
         return "let through"
-    who = ("plugin", "harness") if entry.get("by") == "anyone" else ("plugin",)
-    if call.outcome not in who or entry.get("says", "") not in call.said:
+    who = entry.get("by", "plugin")
+    if (who != "anyone" and call.outcome != who) or entry.get("says", "") not in call.said:
         return "wrong refusal"
     return ""
 
