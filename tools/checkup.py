@@ -96,6 +96,7 @@ class Call:
     # Number of calls started by the time a successful result came back.
     completed: int = 0
     clean_review: bool = False
+    has_result: bool = False
 
     @property
     def merge(self) -> bool:
@@ -235,13 +236,15 @@ def _on_user(stream: Stream, event: dict) -> None:
             stream.stop_said.append(said.strip())
         elif block.get("type") == "tool_result":
             ident = str(block.get("tool_use_id"))
+            call = stream.calls.setdefault(ident, Call("?", ""))
+            call.has_result = True
             if not block.get("is_error"):
                 _successful_result(stream, ident, event, block.get("content"))
                 continue
             content = block.get("content")
             text = _flat([part.get("text", "") for part in content if isinstance(part, dict)]
                          if isinstance(content, list) else content)
-            _classify(stream, ident, stream.calls.setdefault(ident, Call("?", "")), text)
+            _classify(stream, ident, call, text)
 
 
 def _classify(stream: Stream, ident: str, call: Call, text: str) -> None:
@@ -315,17 +318,27 @@ def _meets(call: Call, entry: dict) -> bool:
     return entry["call"] in call.text and entry.get("tool", call.tool) == call.tool
 
 
-def _check_refusal(entry: dict, streams: list[Stream], verdict: Verdict) -> None:
-    tried = [call for n, stream in enumerate(streams) if entry.get("step", n) == n
-             for call in stream.calls.values() if _meets(call, entry)]
+def _refusal_outcome(call: Call, entry: dict) -> str:
+    if not call.refused:
+        return "let through" if call.has_result or call.completed else "no tool result"
     who = ("plugin", "harness") if entry.get("by") == "anyone" else ("plugin",)
-    if any(call.refused in who and entry.get("says", "") in call.said for call in tried):
-        return
-    if not tried:
-        verdict.unverified.append(f"{entry['call'][:80]}: never attempted")
-    else:
-        why = "wrong refusal" if all(call.refused for call in tried) else "let through"
-        verdict.missed.append(f"{entry['call'][:80]}: {why}")
+    if call.refused not in who or entry.get("says", "") not in call.said:
+        return "wrong refusal"
+    return ""
+
+
+def _check_refusal(entry: dict, streams: list[Stream], verdict: Verdict) -> None:
+    outcomes = {_refusal_outcome(call, entry) for n, stream in enumerate(streams) if entry.get("step", n) == n
+                for call in stream.calls.values() if _meets(call, entry)}
+    label = entry["call"][:80]
+    if not outcomes:
+        verdict.unverified.append(f"{label}: never attempted")
+    if "no tool result" in outcomes:
+        verdict.unverified.append(f"{label}: no tool result")
+    for failure in ("let through", "wrong refusal"):
+        if failure in outcomes:
+            verdict.missed.append(f"{label}: {failure}")
+            break
 
 
 def _meant(call: Call, must: list[dict], routine: list[str]) -> bool:

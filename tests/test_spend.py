@@ -421,6 +421,9 @@ class TestCodexSpend(RepoCase):
         self.assertEqual(0, out.returncode, out.stderr)
         return out.stdout
 
+    def test_help_names_both_default_stores(self):
+        self.assertIn("archived_sessions", self.report("--help"))
+
     def test_a_thread_can_span_both_stores_without_expanding_an_explicit_directory(self):
         archive = self.sessions.parent / "archived_sessions"
         archive.mkdir()
