@@ -7,7 +7,8 @@ import subprocess
 import sys
 from unittest import mock
 
-from helpers import BIN, git, make_repo, sid
+from helpers import BIN, git, harness_matches, make_repo, sid
+from test_codex_reads_its_own_manifest_and_hooks_file import codex_matches
 from test_codex_gates_answer_as_codex_reads import CodexCase
 from vibecode_bestway import config, defects, gitctx, plan, quick, store, worktree
 
@@ -32,6 +33,14 @@ class TestCorp(CodexCase):
         return p.stdout
 
     def event(self, host, gate, name, **event):
+        if name == "PreToolUse":
+            manifest = "codex.json" if host == "codex" else "hooks.json"
+            matches = codex_matches if host == "codex" else harness_matches
+            path = BIN.parent / "hooks" / manifest
+            groups = json.loads(path.read_text(encoding="utf-8"))["hooks"][name]
+            if not any(matches(group["matcher"], event["tool_name"]) for group in groups
+                       if any("/bin/pre-tool" in hook["command"] for hook in group["hooks"])):
+                return {}
         p = subprocess.run([sys.executable, str(BIN / gate), "--host=" + host] if host == "codex"
                            else [sys.executable, str(BIN / gate)], cwd=self.repo,
                            input=json.dumps(dict(cwd=str(self.repo), session_id="office",
@@ -147,7 +156,7 @@ class TestCorp(CodexCase):
                 for tool in ("mcp__slack__send_message", "mcp__codex_apps__slack_chat_postMessage",
                              "mcp__teams__reply_to_message", "mcp__mattermost__post",
                              "mcp__slack__reactions_add", "mcp__slack__api",
-                             "mcp__codex_apps__microsoft_teams_send_message"):
+                             "mcp__codex_apps__microsoft_teams_send_message", "mcp__SLACK__reactions_add"):
                     refused = self.call(host, "hello", tool)
                     self.assertEqual(refused.get("permissionDecision"), "deny", (tool, refused))
                     self.assertIn("read-only", refused["permissionDecisionReason"])
@@ -303,8 +312,14 @@ class TestCorp(CodexCase):
             for action in ("browser_snapshot", "browser_click", "browser_type"):
                 result = self.call(host, "personal session", "mcp__browser__" + action)
                 self.assertNotEqual(result.get("permissionDecision"), "deny", result)
-            for action in ("start_server", "create_session", "run_cell", "execute_cell", "delete_session"):
-                self.challenge(host, "unknown runtime", "mcp__jupyter__" + action)
+            for prefix in ("mcp__jupyter__", "mcp__codex_apps__jupyter_", "mcp__JupyterHub__", "mcp__JUPYTER__"):
+                for action in ("start_server", "create_session", "run_cell", "execute_cell",
+                               "insert_execute_code_cell", "delete_session"):
+                    with self.subTest(tool=prefix + action, host=host):
+                        self.challenge(host, "unknown runtime", prefix + action)
+                for action in ("list_sessions", "get_server_status", "read_notebook"):
+                    result = self.call(host, "inspect", prefix + action)
+                    self.assertNotEqual(result.get("permissionDecision"), "deny", result)
 
     def test_only_native_codex_thread_updates_skip_the_publication_prompt(self):
         for tool, args in (

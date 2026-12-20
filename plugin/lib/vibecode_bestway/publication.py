@@ -457,18 +457,13 @@ def _action(event: hookio.HookEvent, root: Path, target: Path, word: str) -> str
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
-def _notebook_action(tool: str) -> bool:
-    """An opaque notebook tool cannot establish private scope from its name."""
-    return bool(re.search(r"__jupyter(?:hub)?_{1,2}(?:execute|restart|shutdown|stop|interrupt)(?:_|$)", tool, re.I))
-
-
 def _external(event: hookio.HookEvent, promotes, places: set[Path]) -> list[tuple[list[str], Path]]:
     cwd = Path(event.cwd)
     if event.tool_name != "Bash":
         name = event.tool_name.rsplit("__", 1)[-1]
         if "__" in event.tool_name and _PUBLIC.fullmatch(name):
             return [([], cwd)]
-        if _notebook_action(event.tool_name) and workspace.corporate(event.cwd):
+        if _service_write(event.tool_name, _NOTEBOOK, _NOTEBOOK_READ) and workspace.corporate(event.cwd):
             return [([], cwd)]
         return []
     line = str(event.tool_input.get("command", ""))
@@ -587,17 +582,25 @@ _CHAT_READ = re.compile(
 )
 
 
-def _chat_write(tool: str) -> bool:
+_NOTEBOOK = re.compile(r"(?:^|[_./-])jupyter(?:hub)?(?:$|[_./-])", re.I)
+_NOTEBOOK_READ = re.compile(
+    r"(?:get|list|read|inspect)_(?:servers?|sessions?|kernels?|notebooks?|cells?|files?|"
+    r"contents|outputs?|(?:server_|kernel_|session_)?status|cell_output|kernel_specs)", re.I
+)
+
+
+def _service_write(tool: str, service: re.Pattern, reads: re.Pattern) -> bool:
+    """Treat unknown operations on these services as writes."""
     provider, separator, operation = tool.rpartition("__")
     if not separator:
         return False
     # Some hosts put the service in the operation, others in the provider.
-    prefix = _MESSENGER.match(operation)
+    prefix = service.match(operation)
     if prefix:
         operation = operation[prefix.end():]
-    elif not _MESSENGER.search(provider):
+    elif not service.search(provider):
         return False
-    return not _CHAT_READ.fullmatch(operation)
+    return not reads.fullmatch(operation)
 
 
 def _chat_command(argv: list[str]) -> bool:
@@ -626,7 +629,7 @@ def _thread_update(event: hookio.HookEvent) -> bool:
 
 
 def _corp_actions(event: hookio.HookEvent, commands: list) -> list:
-    if _chat_write(event.tool_name) or any(_chat_command(argv) for argv, _ in commands):
+    if _service_write(event.tool_name, _MESSENGER, _CHAT_READ) or any(_chat_command(argv) for argv, _ in commands):
         hookio.deny_tool("Corporate messengers are read-only. Keep any draft in this chat.")
     if _thread_update(event):
         return []
@@ -637,7 +640,7 @@ def guard(event: hookio.HookEvent, promotes) -> bool:
     """Also run outside Git. PermissionRequest may defer to Codex, never spend or vouch."""
     places = {Path(event.cwd or ".")}
     commands = _external(event, promotes, places)
-    if not commands and not _chat_write(event.tool_name):
+    if not commands and not _service_write(event.tool_name, _MESSENGER, _CHAT_READ):
         return False
     roots, linked, corporate = _scopes(places)
     if not roots:
