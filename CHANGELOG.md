@@ -1,6 +1,6 @@
 # Changelog
 
-## v4.9.1
+## v4.9.2
 
 - Codex spend reports include archived conversations and agents, even when a thread
   spans both stores. Compressed logs are read with Python 3.14+ zstd support.
@@ -13,6 +13,9 @@
 - During the two-session check, a visit to inspect a sibling's worktree made a later
   commit there look like it included somebody else's file. Staging now distinguishes
   paths copied from a task on a visit from work done in that checkout.
+
+## v4.9.1
+
 - In `corp`, check accepted examples before implementation and match the language
   of each artifact. Independent review now distinguishes live checks from test
   doubles and highlights decisions that need the owner.
