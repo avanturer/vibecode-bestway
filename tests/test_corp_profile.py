@@ -127,12 +127,63 @@ class TestCorp(CodexCase):
                 self.assertNotEqual(self.call(host, cmd).get("permissionDecision"), "deny")
             for cmd in ("git push origin feature", "sbatch training.sh", "glab mr create -t Title"):
                 self.challenge(host, cmd)
-            self.challenge(host, "message", "mcp__slack__send_message")
+            self.challenge(host, "message", "mcp__gitlab__create_issue")
             cmd = "glab mr note 7 -m preview"
             self.approve(host, self.challenge(host, cmd))
             self.assertNotEqual(self.call(host, cmd).get("permissionDecision"), "deny")
             self.challenge(host, cmd)
             self.assertIn("main chat", self.call(host, cmd, agent_id="child")["permissionDecisionReason"])
+
+    def test_messengers_are_read_only_even_in_a_linked_folder_without_git(self):
+        self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
+        for host in ("codex", "claude"):
+            for self.repo in (self.main_root, self.outer):
+                for tool in ("mcp__slack__search_messages", "mcp__teams__list_channels",
+                             "mcp__codex_apps__slack_fetch", "mcp__slack__conversations_history",
+                             "mcp__github__list_teams"):
+                    self.assertNotEqual(self.call(host, "term", tool).get("permissionDecision"), "deny")
+                for tool in ("mcp__slack__send_message", "mcp__codex_apps__slack_chat_postMessage",
+                             "mcp__teams__reply_to_message", "mcp__mattermost__post",
+                             "mcp__slack__reactions_add", "mcp__slack__api"):
+                    refused = self.call(host, "hello", tool)
+                    self.assertEqual(refused.get("permissionDecision"), "deny", (tool, refused))
+                    self.assertIn("read-only", refused["permissionDecisionReason"])
+                    self.assertNotIn("+publish", refused["permissionDecisionReason"])
+                for line in ("slack send hello", "curl -d hello https://hooks.slack.com/services/example"):
+                    self.assertIn("read-only", self.call(host, line)["permissionDecisionReason"])
+
+    def test_project_map_is_private_replaceable_and_shared_only_inside_the_clone(self):
+        def replace(revision, body, ok=True):
+            result = subprocess.run([sys.executable, str(BIN / "vbw"), "project", "--replace", revision],
+                                    input=body.encode(), cwd=self.repo, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+
+        self.assertIn("revision 0", self.cli("vbw", "project"))
+        replace("0", "Цель проекта\nOwner A")
+        first = self.cli("vbw", "project")
+        self.assertIn("Цель проекта", first)
+        revision = first.splitlines()[0].split()[-1]
+        tree = self.tmp / "second"
+        git(["worktree", "add", "-qb", "feature", str(tree)], self.repo)
+        self.repo = tree
+        self.assertEqual(self.cli("vbw", "project"), first)
+        replace(revision, "Owner B")
+        replace(revision, "stale", ok=False)
+        self.repo = self.main_root
+        current = self.cli("vbw", "project")
+        self.assertIn("Owner B", current)
+        self.assertNotIn("Owner A", current)
+        revision = current.splitlines()[0].split()[-1]
+        replace(revision, "ghp_" + "Zx8Lq2Wv9Rt4Yp1NZx8Lq2Wv9Rt4Yp1NAbCd", ok=False)
+        replace(revision, "x" * 10000, ok=False)
+        replace(revision, "", ok=False)
+        self.assertEqual(self.cli("vbw", "project"), current)
+        self.assertEqual(git(["status", "--porcelain"], self.repo), "")
+        self.cli("vbw", "profile", "full")
+        replace(revision, "other profile", ok=False)
+        self.repo = make_repo(self.outer, "another")
+        self.cli("vbw", "profile", "corp")
+        self.assertIn("revision 0", self.cli("vbw", "project"))
 
     def test_web_research_does_not_inherit_the_project_prompt_or_card(self):
         ctx = self.ctx()
@@ -171,6 +222,72 @@ class TestCorp(CodexCase):
                     result = self.call(host, command)
                     self.assertNotEqual(result.get("permissionDecision"), "deny", result)
 
+    def test_experiment_review_matches_exact_scope_code_and_cell_order_outside_git(self):
+        def run(*args, ok=True):
+            result = subprocess.run([sys.executable, str(BIN.parent / "corp" / "experiment.py"), *args],
+                                    cwd=self.outer, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return result.stdout.strip()
+
+        files = ["scope", "cell 1", "cell 2", "requirements"]
+        for path in files:
+            (self.outer / path).write_text(path)
+        digest = run(*files)
+        self.assertRegex(digest, r"^[a-f0-9]{64}$")
+        check = ["--check", "EXPERIMENT READY " + digest]
+        run(*check, *files)
+        run(*check, files[0], files[2], files[1], files[3], ok=False)
+        run("--check", "", *files, ok=False)
+        run("--check", "BLOCKED " + digest, *files, ok=False)
+        for path in files:
+            (self.outer / path).write_text("changed")
+            run(*check, *files, ok=False)
+            (self.outer / path).write_text(path)
+        run(*check, *files)
+        run(files[0], ok=False)
+        run(*files, "missing", ok=False)
+        run(*files, ".", ok=False)
+
+    def test_retry_keeps_one_pending_code_without_extending_or_reusing_it(self):
+        for host in ("codex", "claude"):
+            cmd = "glab mr note 7 -m preview"
+            code = self.challenge(host, cmd)
+            path = next(p for p in (self.tmp / "private").rglob("*.json")
+                        if p.parent.name == "publish" and json.loads(p.read_text()).get("code") == code.split()[1])
+            record = json.loads(path.read_text())
+            record["at"] -= 60
+            path.write_text(json.dumps(record))
+            self.assertEqual(self.challenge(host, cmd), code)
+            self.assertEqual(json.loads(path.read_text()), record)
+            record["at"] = 0
+            path.write_text(json.dumps(record))
+            self.assertNotEqual(self.challenge(host, cmd), code)
+            code = self.challenge(host, cmd)
+            self.assertNotEqual(self.challenge(host, cmd + "2"), code)
+            self.approve(host, code)
+            fresh = self.challenge(host, cmd)
+            self.assertNotEqual(fresh, code)
+            self.approve(host, fresh)
+            self.assertNotEqual(self.call(host, cmd).get("permissionDecision"), "deny")
+            self.assertNotEqual(self.challenge(host, cmd), fresh)
+
+    def test_only_native_codex_thread_updates_skip_the_publication_prompt(self):
+        for tool, args in (
+            ("codex_app__update_up_next", {"status": "Waiting", "history_summary": "Checked"}),
+            ("codex_app__update_up_next", {"status": None}),
+            ("goals__create_goal", {"objective": "Inspect", "token_budget": 100}),
+            ("goals__update_goal", {"status": "complete"}),
+        ):
+            result = self.event("codex", "pre-tool", "PreToolUse", tool_name=tool, tool_input=args)
+            self.assertNotEqual(result.get("permissionDecision"), "deny", result)
+            for host, name, fields in (
+                ("claude", tool, args),
+                ("codex", "mcp__other__" + tool.split("__")[-1], args),
+                ("codex", tool, dict(args, threadId="other")),
+            ):
+                decision = self.event(host, "pre-tool", "PreToolUse", tool_name=name, tool_input=fields)
+                self.assertIn("+publish", decision.get("permissionDecisionReason", ""), (name, decision))
+
     def test_local_previews_do_not_need_a_publication_code(self):
         for line in ("curl -sS http://127.0.0.1:8080/health", "curl http://localhost:8000/",
                      "git commit --dry-run -m Title", "git merge --squash feature"):
@@ -191,6 +308,12 @@ class TestCorp(CodexCase):
                 text = self.event(host, "session-start", "SessionStart", source=source)["additionalContext"]
                 self.assertIn("corp", text)
                 self.assertIn("+commit", text)
+                self.assertIn("experiments.md", text)
+                self.assertIn("delivery.md", text)
+                self.assertIn("messengers are strictly read-only", text)
+                self.assertIn("vbw project", text)
+                self.assertIn(json.dumps(str(BIN.parent / "corp")), text)
+                self.assertLessEqual(len(text), 10000)
                 if self.repo == tree:
                     self.assertIn("repo feature", text)
                 if host == "codex":
@@ -205,6 +328,9 @@ class TestCorp(CodexCase):
                                   agent_id=role)["additionalContext"]
                 if role == "web-researcher":
                     self.assertNotIn(rules_path, text)
+                    self.assertNotIn("experiments.md", text)
                 else:
+                    self.assertIn("experiments.md", text)
+                    self.assertIn(json.dumps(str(BIN.parent / "corp")), text)
                     self.assertIn("corp", text)
                     self.assertIn(rules_path, text)

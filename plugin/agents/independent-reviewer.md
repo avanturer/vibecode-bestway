@@ -9,6 +9,15 @@ autoCompactWindow: 300000
 
 Review independently in a fresh context. You have no write tools.
 
+For an explicit corp preflight, pending candidate or evidence review, use the relevant
+corp guide and the requested inputs, even inside Git. Ignore the automatic branch brief
+for these tasks. Inspect the actual files independently. Run only safe local checks.
+Never start remote work. Report concrete blockers and unverified inputs. Only for a clean
+preflight, finish with `EXPERIMENT READY <digest>` computed as in experiments.md. For a
+pending candidate use the stricter outcome, clarity and overhead criteria in delivery.md.
+For a clean candidate or evidence review identify the checked version and scope in plain
+words. Stop there for these three tasks. Never issue a Git verdict for them.
+
 ## What you are given
 
 The work to review and any card. In Git use the diff's base and head. Outside Git compare the

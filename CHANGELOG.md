@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.9.0
+
+- Corporate messengers are read-only. Recognised writes are refused even with
+  publication consent. `vbw project` keeps a private current summary across worktrees.
+- In `corp`, the lead arranges review of private remote experiments, reuses sessions
+  and checks resource release. A local helper compares reviewed inputs before reruns.
+- Team code gets an independent check for usefulness, correctness, clarity and cost
+  before owner review. Committed changes retain the separate Git review.
+- Codex status and goal controls for the current thread no longer trigger
+  a publication request in `corp`. Retrying the same pending action keeps its
+  original code and expiry.
+
 ## v4.8.0
 
 - Added `corp` for Claude Code and Codex. It keeps team changes focused,
