@@ -306,6 +306,83 @@ class TestAWriteIntoARepositoryTheSessionIsNotIn(RepoCase):
         self.assertEqual("deny", _verdict(self, proc)[0], proc.stdout + proc.stderr)
 
 
+class TestAVisitIsNotOwnership(RepoCase):
+    """Two live sessions created the same paths in different worktrees (card 0361)."""
+
+    path = "tests/format.test.ts"
+    command = """sed -i 's/(any ratio up to 1e3 at full precision)/(e.g. any ratio below 10 with all 10 decimals)/' src/format.ts && sed -n 5,6p src/format.ts && make test 2>&1 | grep -E "^ℹ (pass|fail)" && git commit -qam "fix: formatPercent rejects overflowing ratios, caps digits at 10
+
+A ratio above ~1.8e306 overflowed to Infinity and printed NaN%; it now
+throws RangeError. digits above 10 printed binary float noise, so the
+cap drops from 20 to 10. Test names get a formatPercent: prefix." && git log --oneline -1"""
+
+    def setUp(self):
+        super().setUp()
+        from helpers import session_record_for, sid
+        from vibecode_bestway.gitctx import resolve
+
+        self.write(self.path, "before\n")
+        self.commit("format tests")
+        here, there = self.tmp / "percent", self.tmp / "currency"
+        for tree in (here, there):
+            git(["worktree", "add", "-q", "-b", tree.name, str(tree)], self.repo)
+        self.here, self.there = resolve(here), resolve(there)
+        self.visitor = session_record_for(self.here, sid(here, "visitor"), pid=1)
+        self.visitor.task_paths = [self.path]
+        self.writer = session_record_for(self.there, sid(there, "visitor"), pid=1)
+        self.writer.last_touched = [self.path]
+        self.writer.task_paths = [self.path]
+        sessions.register(self.here, self.visitor)
+        sessions.register(self.there, self.writer)
+        (here / self.path).write_text("percent\n")
+
+    def sweep(self, command):
+        proc = self.run_hook("pre-tool", {"session_id": "percent", "hook_event_name": "PreToolUse",
+                                          "tool_name": "Bash", "tool_input": {"command": command}},
+                             cwd=self.here.worktree_root)
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        return self.hook_reason(proc) if self.hook_decision(proc) == "deny" else ""
+
+    def test_a_look_in_this_tree_does_not_claim_its_copy_of_the_file(self):
+        for command in (self.command, "git add -A", "git commit -am 'Update formatting tests'"):
+            with self.subTest(command=command):
+                self.assertEqual("", self.sweep(command))
+
+    def test_a_real_lease_in_the_visited_tree_still_protects_the_file(self):
+        self.assertIsNone(sessions.acquire_lease(self.here, self.visitor.session_id, self.path))
+        self.assertIn("this stages", self.sweep("git add -A"))
+
+    def test_a_session_that_also_wrote_here_still_has_its_claim(self):
+        sessions.touch(self.here, self.visitor.session_id, last_touched=[self.path])
+        self.assertIn("this stages", self.sweep("git add -A"))
+
+    def test_a_card_claimed_in_this_tree_counts_even_before_the_first_write(self):
+        from vibecode_bestway import plan
+
+        task = plan.add(self.here, "Test percentages", paths=[self.path], done_when="tests pass")
+        held, error = plan.claim(self.here, task.id, self.visitor.session_id, self.here.branch)
+        self.assertIsNotNone(held, error)
+        self.assertIn("this stages", self.sweep("git add -A"))
+
+    def test_a_sibling_without_a_confirmed_write_elsewhere_keeps_its_claim(self):
+        sessions.touch(self.there, self.writer.session_id, last_touched=[])
+        self.assertIn("this stages", self.sweep("git add -A"))
+
+    def test_an_unrelated_write_in_another_tree_does_not_release_the_claim(self):
+        sessions.touch(self.there, self.writer.session_id, last_touched=["src/format.ts"])
+        self.assertIn("this stages", self.sweep("git add -A"))
+
+    def test_the_same_chat_in_another_process_does_not_release_the_claim(self):
+        self.writer.pid = os.getpid()
+        sessions.register(self.there, self.writer)
+        self.assertIn("this stages", self.sweep("git add -A"))
+
+    def test_an_unproven_process_match_does_not_cancel_a_claim(self):
+        self.writer.pid_trust = sessions.PID_TRUST_PARENT
+        sessions.register(self.there, self.writer)
+        self.assertIn("this stages", self.sweep("git add -A"))
+
+
 class TestTheFirstPushOfANewRepository(RepoCase):
     """#423: `gh repo create --source .` then `git push -u origin main`. An empty remote has no
     trunk to protect and no base for a pull request; refused, the work had no route at all."""

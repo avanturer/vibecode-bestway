@@ -10,6 +10,9 @@
   When Claude declined the entire state scenario, none of its checks ran. The twelve inputs
   now go directly to the hook. A live session still has to demonstrate both sources of
   refusals and a successful write.
+- During the two-session check, a visit to inspect a sibling's worktree made a later
+  commit there look like it included somebody else's file. Staging now distinguishes
+  paths copied from a task on a visit from work done in that checkout.
 
 ## v4.9.0
 

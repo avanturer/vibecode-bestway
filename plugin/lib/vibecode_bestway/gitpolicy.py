@@ -1052,12 +1052,35 @@ def _claimed_here(ctx: GitContext, session_id: str) -> set[str]:
     here = hostos.resolve(ctx.worktree_root)
     mine = sessions.identities(ctx, session_id, its_past=True)
     claimed: set[str] = set()
-    for record in sessions.live_sessions(ctx):
+    live = sessions.live_sessions(ctx)
+    for record in live:
         if record.session_id in mine or hostos.resolve(Path(record.worktree)) != here:
             continue
         claimed.update(sessions.leases_held_by(ctx, record.session_id, here))
-        claimed.update(path for path in record.task_paths if path)
+        if record.task_paths:
+            claimed.update(_task_claims_here(ctx, record, live))
     return claimed
+
+
+def _task_claims_here(ctx: GitContext, record, live) -> set[str]:
+    """A read-only visit inherits the task paths of the tree where the session works.
+
+    Only discount an exact path the same process wrote elsewhere. Local leases are
+    counted independently, and an explicit card in this tree still counts before a write.
+    """
+    from . import plan, sessions
+
+    paths = set(filter(None, record.task_paths))
+    if record.tool_calls or record.last_touched:
+        return paths
+    identities = sessions.identities(ctx, record.session_id, proven=True)
+    elsewhere = {path for other in live if other.session_id in identities for path in other.last_touched}
+    if paths.isdisjoint(elsewhere):
+        return paths
+    for card in plan.load_all(ctx, plan.DOING):
+        if card.owner in identities and (card.owner == record.session_id or card.branch in ("", ctx.branch)):
+            return paths
+    return paths - elsewhere
 
 
 def _under(path: str, claim: str) -> bool:
