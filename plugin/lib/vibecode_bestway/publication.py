@@ -573,12 +573,13 @@ def _scopes(places: set[Path]) -> tuple[set[Path], bool, bool]:
 
 _MESSENGER = re.compile(
     r"(?:^|[_./-])(?:slack|(?:microsoft[_-]?|ms[_-]?)?teams|mattermost|discord|telegram|"
-    r"rocket[._-]?chat|google[_-]?chat|zoom[_-]?chat|messenger)(?:$|[_./-])|__chat$", re.I
+    r"rocket[._-]?chat|google[_-]?chat|zoom[_-]?chat|messenger|chat)(?:$|[_./-])", re.I
 )
 _CHAT_READ = re.compile(
-    r"(?:search|fetch|read|get|list|find)(?:_(?:messages?|threads?|channels?|users?|"
-    r"conversations?|(?:channel_)?history|(?:thread_)?replies|(?:user_)?profile|info|permalink))?"
-    r"|conversations_(?:history|replies|list|info)", re.I
+    r"(?:search|fetch|read|get|list|find)(?:_?(?:messages?|threads?|channels?|users?|"
+    r"teams?|chats?|files?|canvas|reactions|pins|conversations?|(?:channel_)?history|"
+    r"(?:thread_)?replies|(?:user_)?profile|info|permalink|(?:channel|chat)_?(?:messages?|members)))?"
+    r"|search_public(?:_and_private)?|conversations_(?:history|replies|list|info)", re.I
 )
 
 
@@ -591,10 +592,9 @@ _NOTEBOOK_READ = re.compile(
 
 def _service_write(tool: str, service: re.Pattern, reads: re.Pattern) -> bool:
     """Treat unknown operations on these services as writes."""
-    provider, separator, operation = tool.rpartition("__")
-    if not separator:
-        return False
+    provider, _, operation = tool.rpartition("__")
     # Some hosts put the service in the operation, others in the provider.
+    operation = operation.removeprefix("mcp_graph_")
     prefix = service.match(operation)
     if prefix:
         operation = operation[prefix.end():]

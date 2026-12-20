@@ -165,6 +165,21 @@ class TestCorp(CodexCase):
                              "curl -X POST -d hello https://example.webhook.office.com/webhookb2/example"):
                     self.assertIn("read-only", self.call(host, line)["permissionDecisionReason"])
 
+    def test_chat_operations_are_judged_by_service_across_host_spellings(self):
+        for host in ("codex", "claude"):
+            for name in ("chat_send_message", "chat_postMessage", "slack_get_file_upload_url",
+                         "slack_send_message_draft", "mcp_graph_teams_postChannelMessage",
+                         "mcp_graph_chat_postMessage"):
+                with self.subTest(host=host, name=name):
+                    result = self.call(host, "draft", "mcp__codex_apps__" + name)
+                    self.assertIn("read-only", result.get("permissionDecisionReason", ""))
+            for name in ("slack_search_public", "slack_search_public_and_private", "slack_read_file",
+                         "slack_list_channel_members", "slack_get_reactions", "teams_list_channel_messages",
+                         "mcp_graph_teams_listChannelMessages", "mcp_graph_chat_getChatMessage"):
+                with self.subTest(host=host, name=name):
+                    result = self.call(host, "inspect", "mcp__codex_apps__" + name)
+                    self.assertNotEqual(result.get("permissionDecision"), "deny", result)
+
     def test_project_map_is_private_replaceable_and_shared_only_inside_the_clone(self):
         def replace(revision, body, ok=True):
             result = subprocess.run([sys.executable, str(BIN / "vbw"), "project", "--replace", revision],
