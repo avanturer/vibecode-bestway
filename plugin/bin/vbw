@@ -1173,7 +1173,8 @@ def _spend_parser(sub) -> None:
     spent = sub.add_parser(
         "spend", help="where this repository's sessions spent their tokens, from their transcripts")
     spent.add_argument("--codex", action="store_true", help="read Codex rollouts instead of Claude transcripts")
-    spent.add_argument("--sessions", type=Path, help="Codex sessions directory (default: CODEX_HOME/sessions)")
+    spent.add_argument("--sessions", type=Path,
+                       help="scan only this directory (default: sessions and archived_sessions under CODEX_HOME)")
     period = spent.add_mutually_exclusive_group()
     period.add_argument("--days", type=float, default=14,
                         help="last N days of transcripts (Codex: requests, default 14, 0 for all)")

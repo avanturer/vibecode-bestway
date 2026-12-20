@@ -1,5 +1,19 @@
 # Changelog
 
+## v4.9.2
+
+- Codex spend reports include archived conversations and agents, even when a thread
+  spans both stores. Compressed logs are read with Python 3.14+ zstd support.
+  Unreadable logs produce an incomplete report. An explicit `--sessions` stays scoped.
+- The release checkup keeps the selected Claude executable when another plugin shares
+  its directory. It distinguishes missing evidence from failed checks. Both stop release.
+  When Claude declined the entire state scenario, none of its checks ran. The twelve inputs
+  now go directly to the hook. A live session still has to demonstrate both sources of
+  refusals and a successful write.
+- During the two-session check, a visit to inspect a sibling's worktree made a later
+  commit there look like it included somebody else's file. Staging now distinguishes
+  paths copied from a task on a visit from work done in that checkout.
+
 ## v4.9.1
 
 - In `corp`, check accepted examples before implementation and match the language

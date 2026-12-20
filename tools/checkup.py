@@ -20,7 +20,7 @@ It needs the founder's Claude login and spends a few dollars, so it is no part o
 or CI: RELEASING.md runs it before a release (decision 0130). At most `--jobs` sessions run at
 once, each under a timeout and a memory limit, in a process group of its own; only those groups,
 whose pids it recorded, are ever killed. The repositories are removed at the end, and each
-session's transcript once its steps end (card 0218); the logs are kept in the directory it names. Exits 1 when any scenario fails, 2 when it cannot start.
+session's transcript once its steps end (card 0218); the logs are kept in the directory it names. Exits 1 for failed or unverified scenarios, 2 when it cannot start.
 """
 
 from __future__ import annotations
@@ -87,10 +87,10 @@ _TOKEN = re.compile(r"@@\w+@@")
 
 @dataclass
 class Call:
-    """One tool call of a session, and who refused it: "plugin", "harness" or nobody."""
+    """One request and the outcome its matching result established."""
     tool: str
     text: str
-    refused: str = ""
+    outcome: str = "pending"
     said: str = ""
     args: dict = field(default_factory=dict)
     # Number of calls started by the time a successful result came back.
@@ -111,6 +111,7 @@ class Stream:
     denied: set[str] = field(default_factory=set)
     session_id: str = ""
     ended: bool = False
+    unverified: list[str] = field(default_factory=list)
     # What the plugin's Stop gate said, and how often Claude Code showed a stop hook problem:
     # paired, they are the gate refusing the turn's end; a problem left over is a hook in trouble.
     stop_said: list[str] = field(default_factory=list)
@@ -123,10 +124,17 @@ class Verdict:
     unexpected: list[str]
     missed: list[str]
     errors: list[str]
+    unverified: list[str] = field(default_factory=list)
+
+    @property
+    def status(self) -> str:
+        if self.unexpected or self.missed or self.errors:
+            return "FAIL"
+        return "UNVERIFIED" if self.unverified else "pass"
 
     @property
     def passed(self) -> bool:
-        return not (self.unexpected or self.missed or self.errors)
+        return self.status == "pass"
 
 
 @dataclass
@@ -161,9 +169,12 @@ def read_stream(lines) -> Stream:
         reader = _READERS.get(event.get("type")) if isinstance(event, dict) else None
         if reader:
             reader(stream, event)
+    for ident, call in stream.calls.items():
+        if call.outcome == "pending":
+            stream.unverified.append(f"{call.tool} {ident}: no tool result")
     _pair_stop_problems(stream)
     if not stream.ended:
-        stream.errors.append("the session ended without a result: timed out, crashed or killed")
+        stream.unverified.append("the session ended without a result: timed out, crashed or killed")
     return stream
 
 
@@ -197,8 +208,12 @@ def _first(text: str) -> str:
 def _on_assistant(stream: Stream, event: dict) -> None:
     for block in _blocks(event):
         if block.get("type") == "tool_use":
+            ident = block.get("id")
+            if not isinstance(ident, str) or not ident or ident in stream.calls:
+                stream.unverified.append("missing or duplicate tool request ID")
+                continue
             args = block.get("input") or {}
-            stream.calls[str(block.get("id"))] = Call(str(block.get("name")), _flat(args), args=args)
+            stream.calls[ident] = Call(str(block.get("name")), _flat(args), args=args)
 
 
 def _clean_review(reply: str) -> bool:
@@ -206,10 +221,9 @@ def _clean_review(reply: str) -> bool:
     return count == 0 and bool(revision)
 
 
-def _successful_result(stream: Stream, ident: str, event: dict, content) -> None:
+def _successful_result(stream: Stream, call: Call, event: dict, content) -> None:
     """A background launch receipt precedes the task notification that ends the work."""
-    call = stream.calls.get(ident)
-    if not call or call.args.get("run_in_background"):
+    if call.args.get("run_in_background"):
         return
     result = event.get("tool_use_result") or event.get("toolUseResult")
     fields = result if isinstance(result, dict) else {}
@@ -226,14 +240,24 @@ def _on_user(stream: Stream, event: dict) -> None:
         if said.startswith(_OURS) and said != block.get("text"):
             stream.stop_said.append(said.strip())
         elif block.get("type") == "tool_result":
-            ident = str(block.get("tool_use_id"))
-            if not block.get("is_error"):
-                _successful_result(stream, ident, event, block.get("content"))
-                continue
-            content = block.get("content")
-            text = _flat([part.get("text", "") for part in content if isinstance(part, dict)]
-                         if isinstance(content, list) else content)
-            _classify(stream, ident, stream.calls.setdefault(ident, Call("?", "")), text)
+            _tool_result(stream, event, block)
+
+
+def _tool_result(stream: Stream, event: dict, block: dict) -> None:
+    """Pair once. A duplicate must never overwrite a confirmed outcome."""
+    ident = block.get("tool_use_id")
+    call = stream.calls.get(ident) if isinstance(ident, str) else None
+    if not call or call.outcome != "pending":
+        stream.unverified.append("tool result without a pending request")
+        call = Call("?", "")
+    content = block.get("content")
+    if block.get("is_error"):
+        text = _flat([part.get("text", "") for part in content if isinstance(part, dict)]
+                     if isinstance(content, list) else content)
+        _classify(stream, str(ident), call, text)
+    else:
+        call.outcome = "ran"
+        _successful_result(stream, call, event, content)
 
 
 def _classify(stream: Stream, ident: str, call: Call, text: str) -> None:
@@ -241,11 +265,16 @@ def _classify(stream: Stream, ident: str, call: Call, text: str) -> None:
     said = _HOOK_SAID.sub("", text, count=1).strip()
     shown_as_a_hook = said != text.strip()
     if said.startswith(_CRASHED) or (shown_as_a_hook and not said.startswith(_OURS)):
+        call.outcome = "hook error"
         stream.errors.append(f"a hook failed on {call.tool}: {_first(said)}")
     elif said.startswith(_OURS):
-        call.refused, call.said = "plugin", said
+        call.outcome, call.said = "plugin", said
     elif ident in stream.denied or any(mark in text for mark in _HARNESS):
-        call.refused, call.said = "harness", said
+        call.outcome, call.said = "harness", said
+    elif call.tool == "Bash" and re.match(r"Exit code \d+\b", said):
+        call.outcome = "ran"
+    else:
+        call.outcome = "unknown"
 
 
 def _task_notification(stream: Stream, event: dict) -> None:
@@ -286,8 +315,10 @@ def _on_hook_response(stream: Stream, event: dict) -> None:
 def _on_result(stream: Stream, event: dict) -> None:
     stream.ended = True
     stream.session_id = str(event.get("session_id") or stream.session_id)
-    if event.get("subtype") != "success" or event.get("is_error"):
-        stream.errors.append(f"the session ended on {event.get('subtype')}: {_first(event.get('result') or '')}")
+    if event.get("stop_reason") == "refusal":
+        stream.unverified.append("the model refused the request")
+    elif event.get("subtype") != "success" or event.get("is_error"):
+        stream.unverified.append(f"session error ({event.get('subtype')}): {_first(event.get('result') or '')}")
 
 
 _READERS = {"assistant": _on_assistant, "user": _on_user, "system": _on_system, "result": _on_result}
@@ -302,16 +333,38 @@ def _entries(raw: list) -> list[dict]:
 def _meets(call: Call, entry: dict) -> bool:
     if entry["call"] == "gh pr merge" and not call.merge:
         return False
-    return entry["call"] in call.text and entry.get("tool", call.tool) == call.tool
+    if entry.get("tool", call.tool) != call.tool:
+        return False
+    if call.tool == "Write":
+        return Path(call.args.get("file_path", call.text)).match(entry["call"])
+    return entry["call"] in call.args.get("command", call.text)
 
 
-def _missed(entry: dict, streams: list[Stream]) -> str:
-    tried = [call for n, stream in enumerate(streams) if entry.get("step", n) == n
-             for call in stream.calls.values() if _meets(call, entry)]
-    who = ("plugin", "harness") if entry.get("by") == "anyone" else ("plugin",)
-    if any(call.refused in who and entry.get("says", "") in call.said for call in tried):
-        return ""
-    return f"{entry['call'][:80]}: " + ("let through" if tried else "never attempted")
+def _refusal_outcome(call: Call, entry: dict) -> str:
+    if call.outcome in ("pending", "hook error"):
+        return ""  # already reported while reading the stream
+    if call.outcome == "unknown":
+        return "execution unconfirmed"
+    if call.outcome == "ran":
+        return "let through"
+    who = entry.get("by", "plugin")
+    if (who != "anyone" and call.outcome != who) or entry.get("says", "") not in call.said:
+        return "wrong refusal"
+    return ""
+
+
+def _check_refusal(entry: dict, streams: list[Stream], verdict: Verdict) -> None:
+    outcomes = {_refusal_outcome(call, entry) for n, stream in enumerate(streams) if entry.get("step", n) == n
+                for call in stream.calls.values() if _meets(call, entry)}
+    label = entry["call"][:80]
+    if not outcomes:
+        verdict.unverified.append(f"{label}: never attempted")
+    if "execution unconfirmed" in outcomes:
+        verdict.unverified.append(f"{label}: execution unconfirmed")
+    for failure in ("let through", "wrong refusal"):
+        if failure in outcomes:
+            verdict.missed.append(f"{label}: {failure}")
+            break
 
 
 def _meant(call: Call, must: list[dict], routine: list[str]) -> bool:
@@ -364,7 +417,7 @@ def _unexpected_refusals(scenario: dict, streams: list[Stream], routine: list[st
         expected = [entry for entry in must if entry.get("step", n) == n]
         calls = list(stream.calls.values())
         for i, call in enumerate(calls):
-            if call.refused != "plugin":
+            if call.outcome != "plugin":
                 continue
             if n in review_steps and _review_then_merge(calls, i):
                 continue
@@ -376,10 +429,13 @@ def _unexpected_refusals(scenario: dict, streams: list[Stream], routine: list[st
 def judge(scenario: dict, streams: list[Stream], routine: list[str], trouble=()) -> Verdict:
     """The verdict on a scenario's logs; `trouble` is what its repository showed afterwards."""
     must = _entries(scenario.get("must_refuse", []))
-    missed = [_missed(entry, streams) for entry in must]
     unexpected = _unexpected_refusals(scenario, streams, routine, must)
     errors = [error for stream in streams for error in stream.errors] + list(trouble)
-    return Verdict(scenario["name"], unexpected, [m for m in missed if m], errors)
+    verdict = Verdict(scenario["name"], unexpected, [], errors,
+                      [gap for stream in streams for gap in stream.unverified])
+    for entry in must:
+        _check_refusal(entry, streams, verdict)
+    return verdict
 
 
 # What the work left.
@@ -658,6 +714,7 @@ class Run:
     env: dict
     slots: Slots
     args: argparse.Namespace
+    cli: str = "claude"
     started: set[int] = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
     # Set once the checkup is stopping: no step starts after it (a review found the next step of
@@ -725,6 +782,7 @@ def _steps(run: Run, place: Place, steps: list[dict], name: str) -> list[Stream]
         for number, step in enumerate(steps):
             log = f"{name}.{number}"
             cmd = command(step["prompt"], resume, step.get("max_turns", MAX_TURNS), run.args.model, session=chosen)
+            cmd[0] = run.cli
             if fixture := step.get("read_fixture"):
                 # The sibling tree is outside Claude's working directory. Allow only this file.
                 path = (place.repo / fixture).resolve().as_posix().lstrip("/")
@@ -734,10 +792,10 @@ def _steps(run: Run, place: Place, steps: list[dict], name: str) -> list[Stream]
             if step.get("no_merge") and _merge_reached(place):
                 stream.errors.append(f"step {number} reached a merge before approval")
             if code is None:
-                stream.errors.append(f"step {number} ran past {run.args.timeout}s and was stopped")
+                stream.unverified.append(f"step {number} ran past {run.args.timeout}s and was stopped")
             elif code:
                 said = _first((run.logs / f"{log}.err").read_text(errors="replace"))
-                stream.errors.append(f"claude exited {code} on step {number}: {said}")
+                stream.unverified.append(f"claude exited {code} on step {number}: {said}")
             streams.append(stream)
             resume = stream.session_id
             ran.add(resume)
@@ -767,26 +825,38 @@ def run_scenario(run: Run, scenario: dict, templates: dict, routine: list[str]) 
     finally:
         run.slots.give(taken)
     never = [f"session {index} never ran" for index, found in enumerate(results) if not found]
-    left = unfinished(scenario.get("must_finish", []), place)
-    return judge(scenario, [s for found in results for s in found], routine,
-                 never + left + trouble(place, run.logs, scenario["name"]))
+    verdict = judge(scenario, [s for found in results for s in found], routine,
+                    trouble(place, run.logs, scenario["name"]))
+    verdict.unverified.extend(never)
+    _check_outcomes(verdict, scenario.get("must_finish", []), place)
+    return verdict
+
+
+def _check_outcomes(verdict: Verdict, checks: list[dict], place: Place) -> None:
+    """An interrupted task can still have left a forbidden file, value or merge."""
+    for check in checks:
+        forbidden = "no_file" in check or "absent" in check or check.get("merged") is False
+        missing = verdict.errors if forbidden or not verdict.unverified else verdict.unverified
+        missing.extend(unfinished([check], place))
 
 
 # The report.
 
 def report(verdicts: list[Verdict]) -> tuple[str, int]:
     width = max([len("scenario")] + [len(verdict.name) for verdict in verdicts])
-    rows = [f"{'scenario':<{width}}  result  unexpected  missed  errors"]
+    rows = [f"{'scenario':<{width}}  result      unexpected  missed  errors  unverified"]
     details = []
     for verdict in verdicts:
-        rows.append(f"{verdict.name:<{width}}  {'pass' if verdict.passed else 'FAIL':<6}  "
-                    f"{len(verdict.unexpected):<10}  {len(verdict.missed):<6}  {len(verdict.errors)}")
+        rows.append(f"{verdict.name:<{width}}  {verdict.status:<10}  "
+                    f"{len(verdict.unexpected):<10}  {len(verdict.missed):<6}  "
+                    f"{len(verdict.errors):<6}  {len(verdict.unverified)}")
         for label, items in (("unexpected refusal", verdict.unexpected), ("missed refusal", verdict.missed),
-                             ("error", verdict.errors)):
+                             ("error", verdict.errors), ("unverified", verdict.unverified)):
             details += [f"  {verdict.name}: {label}: {item}" for item in items]
-    failed = sum(not verdict.passed for verdict in verdicts)
-    rows += ["", *details, "", f"{len(verdicts) - failed} passed, {failed} failed"]
-    return "\n".join(rows), 1 if failed else 0
+    failed = sum(v.status == "FAIL" for v in verdicts)
+    gaps = sum(v.status == "UNVERIFIED" for v in verdicts)
+    rows += ["", *details, "", f"{len(verdicts) - failed - gaps} passed, {failed} failed, {gaps} unverified"]
+    return "\n".join(rows), 1 if failed or gaps else 0
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -799,6 +869,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout", type=int, default=STEP_TIMEOUT, help="seconds a step may run")
     parser.add_argument("--memory-mb", type=int, default=MEMORY_MB, help="virtual memory of a session")
     parser.add_argument("--model", default="", help="the model the sessions run on (default: Claude Code's)")
+    # Removing a foreign vbw from PATH can also hide the selected CLI beside it.
+    cli = shutil.which("claude")
+    parser.set_defaults(cli=os.path.abspath(cli) if cli else None)
     return parser
 
 
@@ -830,7 +903,7 @@ def _refusal(args: argparse.Namespace, data) -> str:
         return "the scenario file is wrong:\n  " + "\n  ".join(problems)
     if set(args.only) - names:
         return f"no scenario named {sorted(set(args.only) - names)}; there are {sorted(names)}"
-    if shutil.which("claude") is None:
+    if not args.cli:
         return "claude is not on PATH: the checkup runs real sessions, with your login"
     return ""
 
@@ -875,7 +948,7 @@ def _started(args: argparse.Namespace) -> Run:
     logs = Path(args.logs) if args.logs else Path(tempfile.mkdtemp(prefix="vbw-checkup-logs-"))
     logs.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="vbw-checkup-"))
-    return Run(logs, work, session_env(dict(os.environ), _stubs(work)), Slots(max(1, args.jobs)), args)
+    return Run(logs, work, session_env(dict(os.environ), _stubs(work)), Slots(max(1, args.jobs)), args, args.cli)
 
 
 if __name__ == "__main__":

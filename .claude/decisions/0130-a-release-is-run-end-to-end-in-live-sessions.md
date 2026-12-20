@@ -5,23 +5,21 @@ date: 2026-11-30
 ---
 
 ## Decision
-**`make checkup` (`tools/checkup.py`) is a step before every release, after `make check-fast`**,
-on the founder's machine with their login. It extends decision 0124's replay, which asks the
-parsers about calls already made, with live sessions: each scenario in
-`tools/checkup_scenarios.py` gets a throwaway repository from a template, a bare `origin`, a
-stub `gh` (`tools/checkup_gh.py`) and `docker` first on PATH, and `claude -p` of this tree's
-plugin with the installed copy off, Claude Code's own session variables removed, two at a time,
-each under a timeout and a memory limit, a follow-up such as `+merge` resumed.
+Run **`make checkup` after `make check-fast`** on the founder's machine before every release.
+It extends replay (0124). Each scenario gets a throwaway repo, a bare origin, stub gh and
+docker, and live `claude -p` with this tree's plugin alone and session variables cleared.
+Resume follow-ups. Limit time and memory, stop only recorded process groups and remove repos.
+New kinds of work from the founder's sessions become scenarios.
 
-**A log is judged, not read:** every `must_refuse` call refused by the plugin; any other refusal
-of the plugin unexpected, unless the scenario allows it or it is ROUTINE (where or when work
-happens, never what it carries); `must_not_refuse` outranks a scenario's allowance; a hook's
-crash, timeout, a hook error not the plugin's word, a stop hook problem the plugin's Stop gate
-did not explain, a defect the plugin recorded, an issue it filed, a session with no result: each
-an error; `must_finish` checked on the repository, the origin and the stub's record. Any failure
-exits 1. Only process groups it started, by recorded pid, are killed; the repositories are removed.
+Claude twice declined the entire state task (20.12, card 0361). CI and `make checkup` now
+require the real hook to deny all twelve JSON inputs for the right reason without running
+the commands. The live task still requires plugin denials for Write and Bash, Claude Code's
+own sensitive-file refusal and an allowed note. A missing result in either part blocks release.
 
-**A new kind of task the founder's sessions meet becomes a scenario**, not a one-off script.
+Check every `must_refuse` against its designated source. Only routine or listed refusals are
+expected. `must_not_refuse` overrides listed allowances. Verify `must_finish` against the repo,
+origin and stub. Hook errors, unexplained Stop problems, recorded defects, filed issues,
+timeouts and incomplete sessions all block release. Failed or unverified runs exit 1.
 
 ## Why
 > проверь еще на баги которые могут возьникнуть нужно сейчас сделать полный чекап работы плагина на вмышленных задачах

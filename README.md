@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.9.1-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.9.2-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -789,15 +789,20 @@ its agents. They lack a matching solo run, so token savings remain unproven.
 
 The default window covers the last 14 days. Use `--days 0` for all dates, or supply an
 inclusive start and exclusive end in ISO 8601 (UTC unless an offset is given). To read a
-Windows chat from WSL, point at the sessions directory and give the thread ID.
+Windows chat from WSL, give the thread ID and the directory that holds its logs.
 
 ```sh
 vbw spend --codex --sessions /mnt/c/Users/NAME/.codex/sessions --thread ID \
   --between 2026-12-14T02:12Z 2026-12-14T10:14Z
 ```
 
-The command reads local rollouts under `$CODEX_HOME/sessions` (default `~/.codex/sessions`)
-on demand. It saves no prompts or index. Each response counts once, split by role and
+By default the command reads both `sessions` and `archived_sessions` under `CODEX_HOME`
+(default `~/.codex`). An explicit `--sessions` confines the scan to that directory.
+File symlinks are skipped and mark the report incomplete. For an
+archived Windows chat use the archive directory, or set `CODEX_HOME` to the Windows Codex
+home and omit `--sessions` to follow agents across both stores. Reading compressed
+`.jsonl.zst` logs needs Python 3.14 or newer with zstd. The report flags unreadable logs
+as incomplete. It saves no prompts or index. Each response counts once, split by role and
 model into uncached input, cached input and output including reasoning. Compactions already
 counted as requests are also shown as an event count. Follow-ups count distinct turns
 after each agent's first observed turn in the interval. Automatic guardian reviews are

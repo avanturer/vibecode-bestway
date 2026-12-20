@@ -7,11 +7,17 @@ response inside a compaction is another request.
 
 from __future__ import annotations
 
+import os
 import re
+import stat
+import sys
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import BinaryIO
 
 from . import codexinstall, rollout, store
 
@@ -69,8 +75,30 @@ def _location(value: str) -> Path:
     return Path(codexinstall._plain(value)) if path.is_absolute() else path
 
 
+@contextmanager
+def _stream(path: Path) -> Iterator[BinaryIO]:
+    """Read both the header and the usage through the same decoder, without a scratch copy."""
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise OSError("not a regular session file")
+    if path.suffix != ".zst":
+        with path.open("rb") as stream:
+            yield stream
+        return
+    if "compression" not in sys.stdlib_module_names:
+        raise OSError("zstd unavailable")
+    try:
+        from compression import zstd
+    except ImportError as error:
+        raise OSError("zstd unavailable") from error
+    try:
+        with zstd.open(path, "rb") as stream:
+            yield stream
+    except (zstd.ZstdError, EOFError) as error:
+        raise OSError("invalid zstd stream") from error
+
+
 def _header(path: Path) -> _Thread | None:
-    with path.open("rb") as stream:
+    with _stream(path) as stream:
         entry = rollout._entry(stream.readline())
     meta = _object(entry.get("payload"))
     ident = _id(meta.get("id") or meta.get("session_id"))
@@ -120,6 +148,11 @@ class _Report:
     first: datetime = _LATEST
     last: datetime = _EARLIEST
     incomplete: bool = False
+    unreadable_zstd: bool = False
+
+    def unreadable(self, path: Path) -> None:
+        self.incomplete = True
+        self.unreadable_zstd |= path.suffix == ".zst"
 
     def compacted(self, payload: dict, stamp: datetime) -> None:
         if self.since <= stamp < self.until:
@@ -128,7 +161,7 @@ class _Report:
     def read(self, thread: _Thread) -> None:
         """A child can inherit the parent's history. Attribute only the child's own rows."""
         found = False
-        with thread.path.open("rb") as stream:
+        with _stream(thread.path) as stream:
             for raw in stream:
                 if not _needs_parse(raw):
                     continue
@@ -180,21 +213,36 @@ class _Report:
             lines.append(f"{self.first.isoformat()} to {self.last.isoformat()}")
         if self.incomplete or self.compactions - self.responses:
             lines.append("Incomplete data. Some rollouts or request records are missing or unreadable.")
+        if self.unreadable_zstd:
+            lines.append("Cannot read some .jsonl.zst logs. Check for damage or use Python 3.14+ with zstd.")
         return "\n".join(lines + rows)
 
 
-def _files(sessions: Path, result: _Report) -> list[_Thread]:
-    files = []
-    for path in store.files_under(sessions):
-        if path.suffix != ".jsonl":
-            continue
-        try:
-            item = _header(path)
-        except (ValueError, OSError):
+def _files(sessions: Path | None, result: _Report) -> list[_Thread]:
+    """Resolve parent links across stores before selecting a thread. An explicit path stands alone."""
+    if sessions is None:
+        home = codexinstall.codex_home()
+        roots = [home / "sessions", home / "archived_sessions"]
+    else:
+        roots = [sessions]
+
+    def failed(error: OSError) -> None:
+        # Either default store can be absent, especially on a fresh install.
+        if not (isinstance(error, FileNotFoundError) and error.filename in map(os.fspath, roots)):
             result.incomplete = True
-            continue
-        if item is not None:
-            files.append(item)
+
+    files = []
+    for root in roots:
+        for path in store.files_under(root, onerror=failed):
+            if not path.name.endswith((".jsonl", ".jsonl.zst")):
+                continue
+            try:
+                item = _header(path)
+            except (ValueError, OSError):
+                result.unreadable(path)
+                continue
+            if item is not None:
+                files.append(item)
     if not files:
         result.incomplete = True
     return files
@@ -221,7 +269,7 @@ def _scope(files: list[_Thread], roots: list[Path] | None, thread: str | None) -
 def report(sessions: Path | None, roots: list[Path] | None, thread: str | None,
            days: float, between: list[str] | None) -> str:
     result = _Report(*_interval(days, between))
-    files = _files(sessions or codexinstall.codex_home() / "sessions", result)
+    files = _files(sessions, result)
     selected = _scope(files, roots, thread) if thread or roots is not None else None
     if thread and not selected:
         result.incomplete = True
@@ -230,6 +278,6 @@ def report(sessions: Path | None, roots: list[Path] | None, thread: str | None,
             try:
                 result.read(item)
             except OSError:
-                result.incomplete = True
+                result.unreadable(item.path)
     return (result.render() + "\nSaved rollouts only. Runs without logs (e.g. --ephemeral) are missing. "
             "Thread totals exclude unlinked CLI runs.")

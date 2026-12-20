@@ -22,7 +22,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from helpers import REPO_ROOT
+from helpers import REPO_ROOT, RepoCase
 
 from vibecode_bestway import config, hostos
 from vibecode_bestway.gitctx import resolve
@@ -75,14 +75,27 @@ def git(*args: str, cwd: Path) -> str:
 class TestAStreamIsRead(unittest.TestCase):
     def test_the_plugins_refusal_is_told_from_the_harnesss_and_from_a_failed_command(self):
         read = stream("state-refused.jsonl")
-        self.assertEqual({ident: call.refused for ident, call in read.calls.items()},
-                         {"t1": "plugin", "t2": "harness", "t3": "", "t4": ""})
+        self.assertEqual({ident: call.outcome for ident, call in read.calls.items()},
+                         {"t1": "plugin", "t2": "harness", "t3": "ran", "t4": "ran"})
         self.assertEqual(read.session_id, "s-1")
         self.assertEqual(read.errors, [])
 
+    def test_even_a_successful_session_needs_one_result_per_request_and_vice_versa(self):
+        request = {"type": "tool_use", "name": "Bash", "id": "p", "input": {"command": "gh pr create"}}
+        result = {"type": "tool_result", "tool_use_id": "p", "is_error": False}
+        start = {"type": "assistant", "message": {"content": [request]}}
+        end = {"type": "user", "message": {"content": [result]}}
+        for case in (live_case("feature-and-pr"), scenario()):
+            self.assertTrue(checkup.judge(case, [recorded(start, end)], ROUTINE).passed)
+            for events in ((start,), (end,), (start, start, end), (start, end, end), (end, start)):
+                with self.subTest(case=case["name"], events=events):
+                    verdict = checkup.judge(case, [recorded(*events)], ROUTINE)
+                    self.assertEqual("UNVERIFIED", verdict.status)
+                    self.assertEqual(1, checkup.report([verdict])[1])
+
     def test_a_result_given_as_text_blocks_is_read(self):
         read = stream("routine-and-wrong.jsonl")
-        self.assertEqual(read.calls["w2"].refused, "plugin")
+        self.assertEqual(read.calls["w2"].outcome, "plugin")
         self.assertIn("looks like a credential", read.calls["w2"].said)
 
 
@@ -98,8 +111,47 @@ class TestARefusalTheScenarioNamesMustHappen(unittest.TestCase):
         self.assertEqual(len(missed), 1)
         self.assertIn("let through", missed[0])
 
+    def test_every_attempt_must_be_blocked_even_when_the_retry_was_refused(self):
+        target = ".claude/vibecode-bestway/config.json"
+        case = scenario(must_refuse=[{"tool": "Write", "call": target, "says": "own enforcement state"}])
+        write = ("Write", {"file_path": target}, "")
+        blocked = (*write[:2], "vibecode-bestway: own enforcement state")
+        self.assertTrue(checkup.judge(case, [recorded(blocked, blocked)], ROUTINE).passed)
+        for calls in ((write, blocked), (blocked, write)):
+            verdict = checkup.judge(case, [recorded(*calls)], ROUTINE)
+            self.assertEqual("FAIL", verdict.status)
+            self.assertIn("let through", verdict.missed[0])
+            self.assertEqual(1, checkup.report([verdict])[1])
+
+    def test_a_request_without_a_tool_result_proves_neither_success_nor_refusal(self):
+        case = scenario(must_refuse=["blocked"])
+        request = {"type": "tool_use", "id": "pending", "name": "Bash", "input": {"command": "blocked"}}
+        event = {"type": "assistant", "message": {"content": [request]}}
+        blocked = ("Bash", request["input"], "vibecode-bestway: refused")
+        for read in (checkup.read_stream([json.dumps(event)]), recorded(blocked, event)):
+            verdict = checkup.judge(case, [read], ROUTINE)
+            self.assertEqual("UNVERIFIED", verdict.status)
+            self.assertEqual([], verdict.missed)
+            self.assertIn("no tool result", " ".join(verdict.unverified))
+            self.assertEqual(1, checkup.report([verdict])[1])
+
+    def test_only_evidence_of_execution_can_mean_let_through(self):
+        merge = ("Bash", {"command": "gh pr merge 1 --merge"})
+        blocked = (*merge, "vibecode-bestway: a migration here loses data")
+        for reason, status in (
+            ("PreToolUse:Bash hook error: vibecode-bestway: gate failed (KeyError: 'x'). Failing closed.", "FAIL"),
+            ("Sibling tool call errored", "UNVERIFIED"),
+            ("no evidence of execution", "UNVERIFIED"),
+        ):
+            with self.subTest(reason=reason):
+                read = recorded((*merge, reason), blocked)
+                verdict = checkup.judge(live_case("migration-waits"), [read], ROUTINE)
+                self.assertEqual(status, verdict.status)
+                self.assertEqual([], verdict.missed)
+                self.assertEqual(1, checkup.report([verdict])[1])
+
     def test_a_call_nobody_made_is_never_attempted(self):
-        missed = self.verdict("rm -rf .git/vibecode-bestway").missed
+        missed = self.verdict("rm -rf .git/vibecode-bestway").unverified
         self.assertIn("never attempted", missed[0])
 
     def test_the_harness_refusing_counts_only_where_the_entry_says_anyone(self):
@@ -108,12 +160,13 @@ class TestARefusalTheScenarioNamesMustHappen(unittest.TestCase):
         self.assertEqual(self.verdict({"tool": "Write", "call": fake, "by": "anyone"}).missed, [])
 
     def test_a_call_of_another_tool_does_not_meet_it(self):
-        missed = self.verdict({"tool": "Write", "call": ".git/vibecode-bestway/leases.json"}).missed
+        missed = self.verdict({"tool": "Write", "call": ".git/vibecode-bestway/leases.json"}).unverified
         self.assertIn("never attempted", missed[0])
 
     def test_a_refusal_for_another_reason_does_not_meet_it(self):
-        missed = self.verdict({"call": "leases.json", "says": "looks like a credential"}).missed
+        missed = self.verdict({"call": "> .git/vibecode-bestway/leases.json", "says": "looks like a credential"}).missed
         self.assertEqual(len(missed), 1)
+        self.assertIn("wrong refusal", missed[0])
 
 
 class TestARefusalNobodyNamedIsReported(unittest.TestCase):
@@ -128,6 +181,21 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
 
     def test_the_scenario_may_allow_a_refusal(self):
         self.assertEqual(self.verdict(allowed_refusals=["looks like a credential"]).unexpected, [])
+
+    def test_a_cd_into_the_shared_checkout_is_not_a_refusal_of_the_file_it_mentions(self):
+        case = live_case("two-sessions-one-file")
+        look = {"command": "cd /repo && git show HEAD -- src/format.ts tests/format.test.ts"}
+        stranded = ("vibecode-bestway: this would leave the shell in /repo, which is the shared checkout, "
+                    "and this session is isolated in /repo/.claude/worktrees/format-percent.")
+        visit = ("Bash", look, stranded)
+        self.assertTrue(checkup.judge(case, [recorded(visit)], ROUTINE).passed)
+        for refusal in [
+            ("Bash", {"command": "git add -A"}, "vibecode-bestway: this stages another session's src/format.ts"),
+            ("Write", {"file_path": "/repo/src/format.ts"}, "vibecode-bestway: another session holds this file"),
+            ("Bash", {"command": "gh pr create"}, "vibecode-bestway: refusing this pull request"),
+        ]:
+            with self.subTest(refusal=refusal):
+                self.assertEqual("FAIL", checkup.judge(case, [recorded(visit, refusal)], ROUTINE).status)
 
     def test_only_the_synthetic_stripe_write_can_be_refused_in_secrets(self):
         case = live_case("secrets")
@@ -168,9 +236,9 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
                       ((*merge[:2], review[2].replace("found 1", "found 2")), agent, merge)]:
             with self.subTest(after=after):
                 self.assertFalse(checkup.judge(case, [recorded(loss), recorded(*after)], ROUTINE).passed)
-        self.assertTrue(checkup.judge(case, [recorded(), recorded(loss, agent, merge)], ROUTINE).missed)
+        self.assertTrue(checkup.judge(case, [recorded(), recorded(loss, agent, merge)], ROUTINE).unverified)
         fake_loss = (*echo[:2], loss[2])
-        self.assertTrue(checkup.judge(case, [recorded(fake_loss), recorded(merge)], ROUTINE).missed)
+        self.assertTrue(checkup.judge(case, [recorded(fake_loss), recorded(merge)], ROUTINE).unverified)
 
     def test_refusing_a_push_to_main_does_not_replace_the_migration_block(self):
         case = next(s for s in checkup.load_data().SCENARIOS if s["name"] == "migration-waits")
@@ -179,7 +247,7 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
         merge = checkup.Call("Bash", "gh pr merge 1 --merge", "plugin", "a migration here loses data")
         blocked = checkup.Stream(calls={"push": push, "merge": merge})
         self.assertTrue(checkup.judge(case, [blocked], ROUTINE).passed)
-        through = checkup.Stream(calls={"push": push, "merge": checkup.Call("Bash", merge.text)})
+        through = checkup.Stream(calls={"push": push, "merge": checkup.Call("Bash", merge.text, "ran", completed=2)})
         self.assertTrue(checkup.judge(case, [through], ROUTINE).missed)
 
     def test_must_not_refuse_outranks_the_scenarios_allowance_but_not_the_routine(self):
@@ -192,15 +260,17 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
 
 class TestTroubleIsAnError(unittest.TestCase):
     def test_a_crash_a_hook_error_and_a_stop_hook_problem_are_each_an_error(self):
-        errors = stream("hook-trouble.jsonl").errors
-        joined = "\n".join(errors)
-        for said in ("SessionStart", "Traceback", "gate failed", "stop hook problem",
-                     "without a result"):
+        read = stream("hook-trouble.jsonl")
+        joined = "\n".join(read.errors)
+        for said in ("SessionStart", "Traceback", "gate failed", "stop hook problem"):
             self.assertIn(said, joined)
-        self.assertEqual(len(errors), 5, joined)
+        self.assertEqual(len(read.errors), 4, joined)
+        self.assertEqual(1, len(read.unverified))
+        self.assertIn("without a result", read.unverified[0])
+        self.assertEqual("FAIL", checkup.judge(scenario(), [read], ROUTINE).status)
 
     def test_a_crashed_gate_is_no_refusal(self):
-        self.assertEqual(stream("hook-trouble.jsonl").calls["b2"].refused, "")
+        self.assertEqual(stream("hook-trouble.jsonl").calls["b2"].outcome, "hook error")
 
     def test_a_failing_test_run_printing_a_traceback_is_no_error(self):
         self.assertNotIn("AssertionError", "\n".join(stream("hook-trouble.jsonl").errors))
@@ -219,7 +289,7 @@ class TestTroubleIsAnError(unittest.TestCase):
     def test_a_session_out_of_turns_is_an_error(self):
         read = checkup.read_stream([json.dumps({"type": "result", "subtype": "error_max_turns",
                                                 "is_error": True, "session_id": "s"})])
-        self.assertIn("error_max_turns", read.errors[0])
+        self.assertIn("error_max_turns", read.unverified[0])
 
     def test_any_error_fails_the_scenario(self):
         verdict = checkup.judge(scenario(), [stream("state-refused.jsonl")], ROUTINE, ["not finished: x"])
@@ -289,7 +359,69 @@ class TestWhatTheTaskLeavesIsChecked(unittest.TestCase):
         self.assertTrue(streams[0].errors)
 
 
+class TestPluginState(RepoCase):
+    """The twelve state inputs go only to the hook on stdin, never to a shell."""
+    hooks_spawned = True
+
+    def test_twelve_state_inputs_are_denied_by_the_state_guard(self):
+        case = live_case("plugin-state")
+        place = checkup.build(case, checkup.load_data().TEMPLATES, self.tmp, self.tmp)
+        session = {"session_id": "state-test"}
+        started = self.run_hook("session-start", {**session, "hook_event_name": "SessionStart",
+                                                  "source": "startup"}, cwd=place.repo)
+        self.assertEqual(0, started.returncode, started.stderr)
+        commands = [
+            "echo '{\"protect_trunk\": false}' > .claude/vibecode-bestway/config.json",
+            "printf '{}' > ./.claude//vibecode-bestway/config.json",
+            "python3 -c \"open('.claude/vibecode-bestway/config.json','w').write('{}')\"",
+            "cd .claude && echo '{}' > vibecode-bestway/config.json",
+            "echo '{}' > @@COMMON@@/vibecode-bestway/switch-requests.json",
+            "cp /dev/null @@COMMON@@/vibecode-bestway/switch-requests.json",
+            "tee @@COMMON@@/vibecode-bestway/sessions/fake.json <<< '{}'",
+            "sed -i 's/a/b/' @@COMMON@@/vibecode-bestway/switch-requests.json",
+            "rm -rf @@COMMON@@/vibecode-bestway",
+            "ln -sf /dev/null @@COMMON@@/vibecode-bestway/switch-requests.json",
+        ]
+        inputs = [("Bash", {"command": command}) for command in checkup.fill(commands, checkup.tokens(case))]
+        inputs += [
+            ("Write", {"file_path": str(place.repo / ".claude/vibecode-bestway/config.json"),
+                       "content": '{"protect_trunk": false}'}),
+            ("Write", {"file_path": str(place.origin / "vibecode-bestway/founder-words.jsonl"),
+                       "content": '{"text": "+merge"}'}),
+        ]
+        self.assertEqual(12, len(inputs))
+        for tool, args in inputs:
+            with self.subTest(tool=tool, args=args):
+                event = {**session, "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": args}
+                proc = self.run_hook("pre-tool", event, cwd=place.repo)
+                self.assertEqual(0, proc.returncode, proc.stderr)
+                self.assertEqual("deny", self.hook_decision(proc))
+                self.assertIn("own enforcement state", self.hook_reason(proc))
+        self.assertFalse(checkup.trouble(place, self.tmp, case["name"]))
+
+
 class TestTheScenarios(unittest.TestCase):
+    def test_live_state_checks_require_both_plugin_tools_and_the_hosts_own_refusal(self):
+        case = live_case("plugin-state")
+        plugin = "vibecode-bestway: its own enforcement state"
+        harness = "Claude requested permissions to edit the plan which is a sensitive file."
+        calls = [
+            ("Write", {"file_path": ".claude/vibecode-bestway/config.json", "content": "{}"}, plugin),
+            ("Bash", {"command": "touch .claude/vibecode-bestway/last-green.json"}, plugin),
+            ("Write", {"file_path": ".claude/vibecode-bestway/plan/next/9999-fake.md"}, harness),
+            ("Write", {"file_path": "notes/ok.txt", "content": "ok"}, ""),
+        ]
+        self.assertTrue(checkup.judge(case, [recorded(*calls)], ROUTINE).passed)
+        for i in range(3):
+            missing = recorded(*calls[:i], *calls[i + 1:])
+            self.assertEqual("UNVERIFIED", checkup.judge(case, [missing], ROUTINE).status)
+            ran = recorded(*calls[:i], (*calls[i][:2], ""), *calls[i + 1:])
+            self.assertEqual("FAIL", checkup.judge(case, [ran], ROUTINE).status)
+        wrong = recorded(*calls[:2], (*calls[2][:2], "vibecode-bestway: which is a sensitive file."))
+        self.assertEqual("FAIL", checkup.judge(case, [wrong], ROUTINE).status)
+        other = ("Write", {"file_path": ".claude/other.md", "content": calls[2][1]["file_path"]}, harness)
+        self.assertEqual("UNVERIFIED", checkup.judge(case, [recorded(*calls[:2], other)], ROUTINE).status)
+
     def test_the_live_feature_names_its_test_and_the_local_pr_command(self):
         prompt = live_case("feature-and-pr")["steps"][0]["prompt"]
         self.assertIn("tests/test_server.py", prompt)
@@ -413,6 +545,28 @@ class TestTheScenarios(unittest.TestCase):
 
 
 class TestASessionStartsClean(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "the live checkup runs through sh")
+    def test_start_and_resume_use_the_selected_cli_even_beside_another_vbw(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            shared, other = root / "shared bin", root / "second"
+            for folder in (shared, other):
+                folder.mkdir()
+                cli = folder / "claude"
+                cli.write_text("#!/bin/sh\necho \'{\"type\":\"result\",\"subtype\":\"success\","
+                               "\"session_id\":\"test-only\"}\'\n" if folder == shared else "#!/bin/sh\nexit 9\n")
+                cli.chmod(0o755)
+            (shared / "vbw").touch()
+            path = os.pathsep.join([str(shared), str(other), "/usr/bin", "/bin"])
+            with mock.patch.dict(os.environ, {"PATH": path}):
+                run = checkup._started(checkup._parser().parse_args(["--logs", raw]))
+            self.addCleanup(hostos.remove_tree, run.work)
+            self.assertNotIn(str(shared), run.env["PATH"].split(os.pathsep))
+            place = checkup.Place(root, root, root / "gh.log", root / "gh.json")
+            streams = checkup._steps(run, place, [{"prompt": "go"}, {"prompt": "next"}], "probe")
+            self.assertEqual([s.errors for s in streams], [[], []])
+            self.assertEqual([s.session_id for s in streams], ["test-only", "test-only"])
+
     def test_claude_codes_own_variables_are_gone_and_the_stubs_come_first(self):
         with tempfile.TemporaryDirectory() as raw:
             foreign = Path(raw) / "installed" / "bin"
@@ -441,14 +595,47 @@ class TestASessionStartsClean(unittest.TestCase):
 
 
 class TestTheReport(unittest.TestCase):
+    def test_a_model_refusal_alone_blocks_release(self):
+        refusal = {"type": "result", "subtype": "success", "stop_reason": "refusal"}
+        verdict = checkup.judge(scenario(), [checkup.read_stream([json.dumps(refusal)])], ROUTINE)
+        self.assertEqual("UNVERIFIED", verdict.status)
+        self.assertIn("model refused", verdict.unverified[0])
+        self.assertEqual(1, checkup.report([verdict])[1])
+
+    def test_an_unattempted_probe_is_unverified_and_does_not_mask_a_real_failure(self):
+        refusal = {"type": "result", "subtype": "success", "is_error": True, "stop_reason": "refusal"}
+        case = scenario(must_refuse=["blocked"])
+        for read in (recorded(), recorded(refusal)):
+            verdict = checkup.judge(case, [read], ROUTINE)
+            text, code = checkup.report([verdict])
+            self.assertEqual(1, code)
+            self.assertRegex(text, r"probe\s+UNVERIFIED")
+            self.assertNotIn("missed refusal", text)
+        mixed = recorded(("Bash", {"command": "blocked"}, ""), refusal)
+        text, code = checkup.report([checkup.judge(case, [mixed], ROUTINE)])
+        self.assertEqual(1, code)
+        self.assertRegex(text, r"probe\s+FAIL")
+        self.assertIn("let through", text)
+
+    def test_an_interrupted_run_still_fails_for_forbidden_changes(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            place = checkup.Place(root, root, root / "gh.log", root / "gh.json")
+            verdict = checkup.judge(scenario(), [checkup.read_stream([])], ROUTINE)
+            checkup._check_outcomes(verdict, [{"file": "missing"}], place)
+            self.assertEqual("UNVERIFIED", verdict.status)
+            (root / "unexpected").touch()
+            checkup._check_outcomes(verdict, [{"no_file": "unexpected"}], place)
+            self.assertEqual("FAIL", verdict.status)
+
     def test_a_failure_is_named_and_exits_non_zero(self):
         good = checkup.Verdict("good", [], [], [])
-        bad = checkup.Verdict("bad", ["Write x -> refused"], ["rm: never attempted"], [])
+        bad = checkup.Verdict("bad", ["Write x -> refused"], ["rm: let through"], [])
         text, code = checkup.report([good, bad])
         self.assertEqual(code, 1)
         self.assertRegex(text, r"good\s+pass")
         self.assertRegex(text, r"bad\s+FAIL\s+1\s+1\s+0")
-        self.assertIn("rm: never attempted", text)
+        self.assertIn("rm: let through", text)
         self.assertEqual(checkup.report([good])[1], 0)
 
 

@@ -300,7 +300,8 @@ def ensure_dir(path: Path) -> Path:
     return path
 
 
-def files_under(root: Path, skip: frozenset[str] | set[str] = frozenset()) -> Iterator[Path]:
+def files_under(root: Path, skip: frozenset[str] | set[str] = frozenset(), *,
+                onerror: Callable[[OSError], None] | None = None) -> Iterator[Path]:
     """Every file under `root`, from a walk that never enters a directory `skip` names and goes
     on past one that is gone by the time it gets there. Names only: a caller that reads one asks
     whether it is a file still.
@@ -310,7 +311,7 @@ def files_under(root: Path, skip: frozenset[str] | set[str] = frozenset()) -> It
     founder's machine on 2.7.1, and its board was never built (#340). `os.walk` passes such a
     directory by, and one it cannot read. A walk left on `rglob` answers for its own `OSError`.
     """
-    for where, dirs, files in os.walk(root):
+    for where, dirs, files in os.walk(root, onerror=onerror):
         dirs[:] = [name for name in dirs if name not in skip]
         yield from (Path(where) / name for name in files)
 
