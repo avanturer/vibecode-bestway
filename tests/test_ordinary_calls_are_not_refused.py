@@ -348,12 +348,35 @@ cap drops from 20 to 10. Test names get a formatPercent: prefix." && git log --o
             with self.subTest(command=command):
                 self.assertEqual("", self.sweep(command))
 
+    def test_read_only_tools_are_not_local_writes(self):
+        for tool, args in (("Bash", {"command": "git status --short"}),
+                           ("Read", {"file_path": str(self.here.worktree_root / self.path)})):
+            proc = self.run_hook("pre-tool", {"session_id": "visitor", "hook_event_name": "PreToolUse",
+                                              "tool_name": tool, "tool_input": args},
+                                 cwd=self.here.worktree_root)
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+            visit = sessions.get(self.here, self.visitor.session_id)
+            self.assertGreater(visit.tool_calls, 0)
+            self.assertEqual([], visit.last_touched)
+            for command in (self.command, "git add -A", "git commit -am 'Update formatting tests'"):
+                with self.subTest(tool=tool, command=command):
+                    self.assertEqual("", self.sweep(command))
+
     def test_a_real_lease_in_the_visited_tree_still_protects_the_file(self):
         self.assertIsNone(sessions.acquire_lease(self.here, self.visitor.session_id, self.path))
         self.assertIn("this stages", self.sweep("git add -A"))
 
     def test_a_session_that_also_wrote_here_still_has_its_claim(self):
-        sessions.touch(self.here, self.visitor.session_id, last_touched=[self.path])
+        target = self.here.worktree_root / self.path
+        proc = self.run_hook("pre-tool", {"session_id": "visitor", "hook_event_name": "PreToolUse",
+                                          "tool_name": "Write", "tool_input": {"file_path": str(target),
+                                                                              "content": "local edit"}},
+                             cwd=self.here.worktree_root)
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        self.assertNotEqual("deny", self.hook_decision(proc), self.hook_reason(proc))
+        self.assertIn(self.path, sessions.get(self.here, self.visitor.session_id).last_touched)
+        sessions.release_all(self.here, self.visitor.session_id)
         self.assertIn("this stages", self.sweep("git add -A"))
 
     def test_a_card_claimed_in_this_tree_counts_even_before_the_first_write(self):

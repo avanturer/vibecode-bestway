@@ -1071,7 +1071,8 @@ def _task_claims_here(ctx: GitContext, record, live) -> set[str]:
     from . import plan, sessions
 
     paths = set(filter(None, record.task_paths))
-    if record.tool_calls or record.last_touched:
+    # The call count includes reads such as git status. Only writes populate last_touched.
+    if record.last_touched:
         return paths
     identities = sessions.identities(ctx, record.session_id, proven=True)
     elsewhere = {path for other in live if other.session_id in identities for path in other.last_touched}
