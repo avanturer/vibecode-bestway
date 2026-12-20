@@ -6,6 +6,10 @@
   All profiles now tell the lead to select excerpts before returning results,
   check that documents are still current and recover missing parts of a review.
   Required reads and independent reviews still apply after a restart.
+- Corp now checks the proposed issue, commit message and MR text against team
+  practice before owner review. Recognised issue moves, links and transitions
+  require approval. Explicit co-author trailers and assistant signatures in
+  supported outgoing text are refused before approval.
 
 ## v4.9.2
 

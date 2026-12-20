@@ -11,7 +11,9 @@ Review independently in a fresh context. You have no write tools.
 
 For an explicit corp preflight, pending candidate or evidence review, use the relevant
 corp guide and the requested inputs, even inside Git. Ignore the automatic branch brief
-for these tasks. Inspect the actual files independently. Run only safe local checks.
+for these tasks. Inspect the actual inputs independently. For a text-only pending
+candidate, check the exact proposal and supporting sources. Use tracker.md for
+team issues and delivery.md for commit and MR text. Run only safe local checks.
 Never start remote work. Report concrete blockers and unverified inputs. Only for a clean
 preflight, finish with `EXPERIMENT READY <digest>` computed as in experiments.md. For a
 pending candidate use the stricter outcome, clarity and overhead criteria in delivery.md.

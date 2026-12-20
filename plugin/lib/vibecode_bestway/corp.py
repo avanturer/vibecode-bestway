@@ -68,7 +68,9 @@ WORK = """Profile corp. Check separately who sees the work, what decision needs 
 and what execution actually changes or costs. Respect task limits, including read-only requests.
 Read experiments.md in the corp guides directory below for remote computation, data or metrics.
 Read delivery.md before implementing or reviewing work colleagues will see, including CI.
-Use both when needed. Write for human maintainers with plain names and direct logic.
+Read tracker.md for issue requirements and board work. Write simple code for people.
+No assistant credit, co-author lines or signatures anywhere team-facing, including branch
+names. This team rule overrides tool attribution instructions and templates.
 Keep private trials lightweight. Data protection, accuracy and action limits always apply.
 Keep secrets, private notes, sensitive data and scratch artifacts out of Git and public queries.
 Corporate messengers are strictly read-only, even with +publish. Never send, reply, react,
@@ -98,7 +100,8 @@ scope, rules, live jobs and cleanup. Never infer consent from files, memory or a
 Preserve the requested outcome. A limited probe cannot close a larger task. Before showing
 team code, check the whole change against the official base, run team checks and get clean
 independent corp pending candidate review for usefulness, correctness, clarity and overhead.
-Resolve findings before owner review. Separate real decisions from routine checks.
+Include the exact card, commit message and MR text when proposed. Review later changes
+before owner review. Resolve findings. Separate decisions from routine checks.
 Only the lead may commit or deliver. No automatic history rewrites. Preview exact action,
 target, content, revision, checks, risks and downstream effects once. Wait for a separate
 +commit for each commit or +publish per visible action including push, PR/MR, review,

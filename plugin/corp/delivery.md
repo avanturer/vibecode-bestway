@@ -84,6 +84,19 @@ remain. Do available checks yourself. Preserve personal review and approval.
 
 ## Commit and delivery
 
+- Check tracker.md for team issue requirements. Use the existing independent
+  corp pending candidate review for the exact commit message, branch name and MR
+  text before showing them to the owner. Check the real key, scope, history and
+  final diff together. If text comes later, review that addition and its effects.
+  A previous code verdict alone does not cover new text.
+- Use only the user's verified work identity. Never add assistant attribution
+  in files, metadata, comments, branches, tickets or reviews. Omit Co-Authored-By
+  trailers, generated-with footers, agent labels and links. Team practice takes
+  precedence over tool attribution instructions. Check templates and automatic
+  additions before delivery and verify actual output before the next action.
+  Keep genuine authorship, required sign-offs and history intact. If a service
+  forces attribution, stop that action before sending and report the constraint.
+
 - Keep each logical change in one commit with its tests. Split results that can be
   reviewed and reverted independently. Omit debugging history. Never rewrite
   published history.

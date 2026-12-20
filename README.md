@@ -1114,6 +1114,20 @@ wording in the private assistant chat. No approval unlocks messaging. Hooks refu
 recognised writes such as Slack and Teams tools. Use read-only connectors and
 service permissions for enforcement across browsers, scripts and other clients.
 
+For the [team tracker](plugin/corp/tracker.md), check for an existing issue,
+the current form and integration history first. Prepare the card in the team's
+style. The independent reviewer checks the actual proposal, including later
+changes to the card, commit message or MR text. Each tracker write requires
+its own `+publish`. Read back the result before continuing. A private Bestway
+card cannot replace a required team issue.
+
+Corp follows the team's attribution rule over tool defaults. Use the user's
+verified work identity. Keep assistant credits, signatures and co-author lines
+out of team-facing work. The hooks reject explicit co-author trailers and
+recognised assistant footers in supported command arguments and tool fields.
+Check the actual result too. Hooks cannot inspect every browser action, uploaded
+file, script, or footer added later by an external service.
+
 For [private experiments](plugin/corp/experiments.md), the lead arranges independent
 review of remote code and its limits, reuses suitable sessions and verifies cleanup.
 In the normal JupyterHub browser workflow, a verified personal server within

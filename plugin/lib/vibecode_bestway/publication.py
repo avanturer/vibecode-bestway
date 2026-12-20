@@ -457,11 +457,19 @@ def _action(event: hookio.HookEvent, root: Path, target: Path, word: str) -> str
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
+_ISSUE_WRITE = re.compile(
+    r"(?:[a-z0-9]+_)?(?:create|update|edit|delete|assign|move|transition|link|unlink|close|reopen)"
+    r"_(?:issues?|tickets?)(?:_status)?", re.I
+)
+
+
 def _external(event: hookio.HookEvent, promotes, places: set[Path]) -> list[tuple[list[str], Path]]:
     cwd = Path(event.cwd)
     if event.tool_name != "Bash":
         name = event.tool_name.rsplit("__", 1)[-1]
         if "__" in event.tool_name and _PUBLIC.fullmatch(name):
+            return [([], cwd)]
+        if "__" in event.tool_name and _ISSUE_WRITE.fullmatch(name) and workspace.corporate(event.cwd):
             return [([], cwd)]
         if _service_write(event.tool_name, _NOTEBOOK, _NOTEBOOK_READ) and workspace.corporate(event.cwd):
             return [([], cwd)]
@@ -628,12 +636,29 @@ def _thread_update(event: hookio.HookEvent) -> bool:
     return event.tool_name == "goals__update_goal" and fields == {"status"}
 
 
+# Match credit lines in outgoing text. A technical reference to a tool is fine.
+_CREDIT = re.compile(
+    r"^(?:--[\w-]+=|-[mbdt])?[ \t]*(?:co-authored-by[ \t]*:[ \t]*\S|🤖[ \t]*generated (?:with|by)\b|"
+    r"generated (?:with|by) (?:\[[^\]\r\n]*\b)?(?:codex|claude code|chatgpt|copilot)\b)", re.I | re.M
+)
+
+
+def _has_credit(argv: list[str], fields: dict) -> bool:
+    if argv and shellcmd.program_name(argv[0]) not in {"git", "gh", "glab", "jira"}:
+        return False
+    values = argv[1:] if argv else hookio.input_strings(fields)
+    return any(_CREDIT.search(value) for value in values)
+
+
 def _corp_actions(event: hookio.HookEvent, commands: list) -> list:
     if _service_write(event.tool_name, _MESSENGER, _CHAT_READ) or any(_chat_command(argv) for argv, _ in commands):
         hookio.deny_tool("Corporate messengers are read-only. Keep any draft in this chat.")
     if _thread_update(event):
         return []
-    return [(argv, target) for argv, target in commands if not _local_read(argv)]
+    actions = [(argv, target) for argv, target in commands if not _local_read(argv)]
+    if any(_has_credit(argv, event.tool_input) for argv, _ in actions):
+        hookio.deny_tool("Remove co-author or assistant attribution from the proposed text before approval.")
+    return actions
 
 
 def guard(event: hookio.HookEvent, promotes) -> bool:
