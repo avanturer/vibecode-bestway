@@ -797,7 +797,8 @@ vbw spend --codex --sessions /mnt/c/Users/NAME/.codex/sessions --thread ID \
 ```
 
 By default the command reads both `sessions` and `archived_sessions` under `CODEX_HOME`
-(default `~/.codex`). An explicit `--sessions` confines the scan to that directory. For an
+(default `~/.codex`). An explicit `--sessions` confines the scan to that directory.
+File symlinks are skipped and mark the report incomplete. For an
 archived Windows chat use the archive directory, or set `CODEX_HOME` to the Windows Codex
 home and omit `--sessions` to follow agents across both stores. Reading compressed
 `.jsonl.zst` logs needs Python 3.14 or newer with zstd. The report flags unreadable logs

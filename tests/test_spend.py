@@ -439,6 +439,31 @@ class TestCodexSpend(RepoCase):
         self.assertIn("45 tokens", self.report(*args))
         self.assertIn("0 threads", self.report(*args, "--sessions", str(self.sessions)))
 
+    def test_session_files_cannot_link_out_of_the_selected_directory(self):
+        self.rollout("root", [self.usage("root", "r")])
+        self.rollout("agent", [self.usage("agent", "a")], parent="root")
+        archive = self.sessions.parent / "archived_sessions"
+        archive.mkdir()
+        target = (self.sessions / "agent.jsonl").rename(archive / "agent.jsonl")
+        args = ("--sessions", str(self.sessions), "--thread", "root", "--days", "0")
+        for suffix in (".jsonl", ".jsonl.zst"):
+            if suffix.endswith(".zst"):
+                try:
+                    from compression import zstd
+                except ImportError:
+                    continue
+                target.write_bytes(zstd.compress(target.read_bytes()))
+            alias = self.sessions / ("alias" + suffix)
+            try:
+                alias.symlink_to(target)
+            except OSError as error:
+                self.skipTest(str(error))
+            with self.subTest(suffix=suffix):
+                report = self.report(*args)
+                self.assertIn("15 tokens", report)
+                self.assertIn("Incomplete", report)
+            alias.unlink()
+
     def test_an_unreadable_archive_is_not_an_empty_one(self):
         self.rollout("root", [self.usage("root", "r")])
         args = ("--thread", "root", "--days", "0")

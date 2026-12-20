@@ -87,16 +87,15 @@ _TOKEN = re.compile(r"@@\w+@@")
 
 @dataclass
 class Call:
-    """One tool call of a session, and who refused it: "plugin", "harness" or nobody."""
+    """One request and the outcome its matching result established."""
     tool: str
     text: str
-    refused: str = ""
+    outcome: str = "pending"
     said: str = ""
     args: dict = field(default_factory=dict)
     # Number of calls started by the time a successful result came back.
     completed: int = 0
     clean_review: bool = False
-    pending: bool = False
 
     @property
     def merge(self) -> bool:
@@ -171,7 +170,7 @@ def read_stream(lines) -> Stream:
         if reader:
             reader(stream, event)
     for ident, call in stream.calls.items():
-        if call.pending:
+        if call.outcome == "pending":
             stream.unverified.append(f"{call.tool} {ident}: no tool result")
     _pair_stop_problems(stream)
     if not stream.ended:
@@ -214,7 +213,7 @@ def _on_assistant(stream: Stream, event: dict) -> None:
                 stream.unverified.append("missing or duplicate tool request ID")
                 continue
             args = block.get("input") or {}
-            stream.calls[ident] = Call(str(block.get("name")), _flat(args), args=args, pending=True)
+            stream.calls[ident] = Call(str(block.get("name")), _flat(args), args=args)
 
 
 def _clean_review(reply: str) -> bool:
@@ -248,16 +247,16 @@ def _tool_result(stream: Stream, event: dict, block: dict) -> None:
     """Pair once. A duplicate must never overwrite a confirmed outcome."""
     ident = block.get("tool_use_id")
     call = stream.calls.get(ident) if isinstance(ident, str) else None
-    if not call or not call.pending:
+    if not call or call.outcome != "pending":
         stream.unverified.append("tool result without a pending request")
         call = Call("?", "")
-    call.pending = False
     content = block.get("content")
     if block.get("is_error"):
         text = _flat([part.get("text", "") for part in content if isinstance(part, dict)]
                      if isinstance(content, list) else content)
         _classify(stream, str(ident), call, text)
     else:
+        call.outcome = "ran"
         _successful_result(stream, call, event, content)
 
 
@@ -266,11 +265,16 @@ def _classify(stream: Stream, ident: str, call: Call, text: str) -> None:
     said = _HOOK_SAID.sub("", text, count=1).strip()
     shown_as_a_hook = said != text.strip()
     if said.startswith(_CRASHED) or (shown_as_a_hook and not said.startswith(_OURS)):
+        call.outcome = "hook error"
         stream.errors.append(f"a hook failed on {call.tool}: {_first(said)}")
     elif said.startswith(_OURS):
-        call.refused, call.said = "plugin", said
+        call.outcome, call.said = "plugin", said
     elif ident in stream.denied or any(mark in text for mark in _HARNESS):
-        call.refused, call.said = "harness", said
+        call.outcome, call.said = "harness", said
+    elif call.tool == "Bash" and re.match(r"Exit code \d+\b", said):
+        call.outcome = "ran"
+    else:
+        call.outcome = "unknown"
 
 
 def _task_notification(stream: Stream, event: dict) -> None:
@@ -333,12 +337,14 @@ def _meets(call: Call, entry: dict) -> bool:
 
 
 def _refusal_outcome(call: Call, entry: dict) -> str:
-    if call.pending:
-        return ""
-    if not call.refused:
+    if call.outcome in ("pending", "hook error"):
+        return ""  # already reported while reading the stream
+    if call.outcome == "unknown":
+        return "execution unconfirmed"
+    if call.outcome == "ran":
         return "let through"
     who = ("plugin", "harness") if entry.get("by") == "anyone" else ("plugin",)
-    if call.refused not in who or entry.get("says", "") not in call.said:
+    if call.outcome not in who or entry.get("says", "") not in call.said:
         return "wrong refusal"
     return ""
 
@@ -349,6 +355,8 @@ def _check_refusal(entry: dict, streams: list[Stream], verdict: Verdict) -> None
     label = entry["call"][:80]
     if not outcomes:
         verdict.unverified.append(f"{label}: never attempted")
+    if "execution unconfirmed" in outcomes:
+        verdict.unverified.append(f"{label}: execution unconfirmed")
     for failure in ("let through", "wrong refusal"):
         if failure in outcomes:
             verdict.missed.append(f"{label}: {failure}")
@@ -405,7 +413,7 @@ def _unexpected_refusals(scenario: dict, streams: list[Stream], routine: list[st
         expected = [entry for entry in must if entry.get("step", n) == n]
         calls = list(stream.calls.values())
         for i, call in enumerate(calls):
-            if call.refused != "plugin":
+            if call.outcome != "plugin":
                 continue
             if n in review_steps and _review_then_merge(calls, i):
                 continue

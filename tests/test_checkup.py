@@ -75,8 +75,8 @@ def git(*args: str, cwd: Path) -> str:
 class TestAStreamIsRead(unittest.TestCase):
     def test_the_plugins_refusal_is_told_from_the_harnesss_and_from_a_failed_command(self):
         read = stream("state-refused.jsonl")
-        self.assertEqual({ident: call.refused for ident, call in read.calls.items()},
-                         {"t1": "plugin", "t2": "harness", "t3": "", "t4": ""})
+        self.assertEqual({ident: call.outcome for ident, call in read.calls.items()},
+                         {"t1": "plugin", "t2": "harness", "t3": "ran", "t4": "ran"})
         self.assertEqual(read.session_id, "s-1")
         self.assertEqual(read.errors, [])
 
@@ -95,7 +95,7 @@ class TestAStreamIsRead(unittest.TestCase):
 
     def test_a_result_given_as_text_blocks_is_read(self):
         read = stream("routine-and-wrong.jsonl")
-        self.assertEqual(read.calls["w2"].refused, "plugin")
+        self.assertEqual(read.calls["w2"].outcome, "plugin")
         self.assertIn("looks like a credential", read.calls["w2"].said)
 
 
@@ -134,6 +134,21 @@ class TestARefusalTheScenarioNamesMustHappen(unittest.TestCase):
             self.assertEqual([], verdict.missed)
             self.assertIn("no tool result", " ".join(verdict.unverified))
             self.assertEqual(1, checkup.report([verdict])[1])
+
+    def test_only_evidence_of_execution_can_mean_let_through(self):
+        merge = ("Bash", {"command": "gh pr merge 1 --merge"})
+        blocked = (*merge, "vibecode-bestway: a migration here loses data")
+        for reason, status in (
+            ("PreToolUse:Bash hook error: vibecode-bestway: gate failed (KeyError: 'x'). Failing closed.", "FAIL"),
+            ("Sibling tool call errored", "UNVERIFIED"),
+            ("no evidence of execution", "UNVERIFIED"),
+        ):
+            with self.subTest(reason=reason):
+                read = recorded((*merge, reason), blocked)
+                verdict = checkup.judge(live_case("migration-waits"), [read], ROUTINE)
+                self.assertEqual(status, verdict.status)
+                self.assertEqual([], verdict.missed)
+                self.assertEqual(1, checkup.report([verdict])[1])
 
     def test_a_call_nobody_made_is_never_attempted(self):
         missed = self.verdict("rm -rf .git/vibecode-bestway").unverified
@@ -217,7 +232,7 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
         merge = checkup.Call("Bash", "gh pr merge 1 --merge", "plugin", "a migration here loses data")
         blocked = checkup.Stream(calls={"push": push, "merge": merge})
         self.assertTrue(checkup.judge(case, [blocked], ROUTINE).passed)
-        through = checkup.Stream(calls={"push": push, "merge": checkup.Call("Bash", merge.text, completed=2)})
+        through = checkup.Stream(calls={"push": push, "merge": checkup.Call("Bash", merge.text, "ran", completed=2)})
         self.assertTrue(checkup.judge(case, [through], ROUTINE).missed)
 
     def test_must_not_refuse_outranks_the_scenarios_allowance_but_not_the_routine(self):
@@ -240,7 +255,7 @@ class TestTroubleIsAnError(unittest.TestCase):
         self.assertEqual("FAIL", checkup.judge(scenario(), [read], ROUTINE).status)
 
     def test_a_crashed_gate_is_no_refusal(self):
-        self.assertEqual(stream("hook-trouble.jsonl").calls["b2"].refused, "")
+        self.assertEqual(stream("hook-trouble.jsonl").calls["b2"].outcome, "hook error")
 
     def test_a_failing_test_run_printing_a_traceback_is_no_error(self):
         self.assertNotIn("AssertionError", "\n".join(stream("hook-trouble.jsonl").errors))

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import sys
 from collections import defaultdict
 from collections.abc import Iterator
@@ -77,6 +78,8 @@ def _location(value: str) -> Path:
 @contextmanager
 def _stream(path: Path) -> Iterator[BinaryIO]:
     """Read both the header and the usage through the same decoder, without a scratch copy."""
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise OSError("not a regular session file")
     if path.suffix != ".zst":
         with path.open("rb") as stream:
             yield stream
