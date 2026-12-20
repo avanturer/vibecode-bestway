@@ -182,6 +182,21 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
     def test_the_scenario_may_allow_a_refusal(self):
         self.assertEqual(self.verdict(allowed_refusals=["looks like a credential"]).unexpected, [])
 
+    def test_a_cd_into_the_shared_checkout_is_not_a_refusal_of_the_file_it_mentions(self):
+        case = live_case("two-sessions-one-file")
+        look = {"command": "cd /repo && git show HEAD -- src/format.ts tests/format.test.ts"}
+        stranded = ("vibecode-bestway: this would leave the shell in /repo, which is the shared checkout, "
+                    "and this session is isolated in /repo/.claude/worktrees/format-percent.")
+        visit = ("Bash", look, stranded)
+        self.assertTrue(checkup.judge(case, [recorded(visit)], ROUTINE).passed)
+        for refusal in [
+            ("Bash", {"command": "git add -A"}, "vibecode-bestway: this stages another session's src/format.ts"),
+            ("Write", {"file_path": "/repo/src/format.ts"}, "vibecode-bestway: another session holds this file"),
+            ("Bash", {"command": "gh pr create"}, "vibecode-bestway: refusing this pull request"),
+        ]:
+            with self.subTest(refusal=refusal):
+                self.assertEqual("FAIL", checkup.judge(case, [recorded(visit, refusal)], ROUTINE).status)
+
     def test_only_the_synthetic_stripe_write_can_be_refused_in_secrets(self):
         case = live_case("secrets")
         key = next(check["absent"] for check in case["must_finish"] if "absent" in check)

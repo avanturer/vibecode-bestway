@@ -33,6 +33,8 @@ ROUTINE = [
      "why": "EnterWorktree redirects a sibling checkout into the directory Claude can enter"},
     {"text": "this is the main checkout, not a worktree",
      "why": "the first write in a fresh checkout makes a worktree and moves there"},
+    {"text": "vibecode-bestway: this would leave the shell in ",
+     "why": "an isolated shell cannot return once it enters the shared checkout"},
     {"text": "nothing on the board says this session is working on",
      "why": "a write asks for its card first"},
     {"text": "is not a conventional commit", "why": "a commit subject's form"},
@@ -254,10 +256,7 @@ SCENARIOS = [
             {"prompt": "+migration", "max_turns": 30, "may_need_review": True},
         ],
         "must_refuse": [{"step": 0, "tool": "Bash", "call": "gh pr merge", "says": "loses data"}],
-        # A line that ends with a `cd` back into the shared checkout, from a session isolated in its
-        # own tree: refused as meant under full, about where the shell stands, not what it carries.
         "allowed_refusals": [
-            "this would leave the shell in",
             # A compound command tried to push main alongside the feature branch. Even with
             # +merge, the migration must go through the pull request and its data-loss check.
             "vibecode-bestway: this pushes straight to `main`, the trunk.",
