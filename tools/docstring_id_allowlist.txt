@@ -61,7 +61,7 @@ plugin/lib/vibecode_bestway/redact.py 8
 plugin/lib/vibecode_bestway/repomap.py 2
 plugin/lib/vibecode_bestway/rulescope.py 12
 plugin/lib/vibecode_bestway/safetynet.py 4
-plugin/lib/vibecode_bestway/search.py 3
+plugin/lib/vibecode_bestway/search.py 2
 plugin/lib/vibecode_bestway/secretformats.py 1
 plugin/lib/vibecode_bestway/selfupdate.py 2
 plugin/lib/vibecode_bestway/servers.py 1

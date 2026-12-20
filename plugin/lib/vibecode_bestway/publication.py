@@ -638,7 +638,8 @@ def _thread_update(event: hookio.HookEvent) -> bool:
 
 # Match credit lines in outgoing text. A technical reference to a tool is fine.
 _CREDIT = re.compile(
-    r"^(?:--[\w-]+=|-[mbdt])?[ \t]*(?:co-authored-by[ \t]*:[ \t]*\S|🤖[ \t]*generated (?:with|by)\b|"
+    r"^(?:--[\w-]+=|-[mbdtf]=?)?(?:[\w-]+=)?[ \t]*"
+    r"(?:co-authored-by[ \t]*:[ \t]*\S|🤖[ \t]*generated (?:with|by)\b|"
     r"generated (?:with|by) (?:\[[^\]\r\n]*\b)?(?:codex|claude code|chatgpt|copilot)\b)", re.I | re.M
 )
 
