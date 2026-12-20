@@ -109,7 +109,7 @@ never reached, the other asserted tolerance that a lower layer was already provi
    (fixed, and its input into `tests/test_ordinary_calls_are_not_refused.py`) or a meant one (into
    that scenario's `allowed_refusals`, with why). Every matching attempt must receive the
    expected refusal. A refused retry cannot clear an earlier failure. A missing probe,
-   missing tool result or interrupted session leaves a gap.
+   unpaired tool request or result, or interrupted session leaves a gap.
    Both FAIL and UNVERIFIED block release. A task the founder's sessions met that no scenario
    covers goes into `tools/checkup_scenarios.py`. `make checkup ARGS="--only NAME"` reruns one.
    Each session it starts is removed once its steps end (card 0218): one kept is a chat in the

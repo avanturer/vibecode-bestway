@@ -80,6 +80,19 @@ class TestAStreamIsRead(unittest.TestCase):
         self.assertEqual(read.session_id, "s-1")
         self.assertEqual(read.errors, [])
 
+    def test_even_a_successful_session_needs_one_result_per_request_and_vice_versa(self):
+        request = {"type": "tool_use", "name": "Bash", "id": "p", "input": {"command": "gh pr create"}}
+        result = {"type": "tool_result", "tool_use_id": "p", "is_error": False}
+        start = {"type": "assistant", "message": {"content": [request]}}
+        end = {"type": "user", "message": {"content": [result]}}
+        for case in (live_case("feature-and-pr"), scenario()):
+            self.assertTrue(checkup.judge(case, [recorded(start, end)], ROUTINE).passed)
+            for events in ((start,), (end,), (start, start, end), (start, end, end), (end, start)):
+                with self.subTest(case=case["name"], events=events):
+                    verdict = checkup.judge(case, [recorded(*events)], ROUTINE)
+                    self.assertEqual("UNVERIFIED", verdict.status)
+                    self.assertEqual(1, checkup.report([verdict])[1])
+
     def test_a_result_given_as_text_blocks_is_read(self):
         read = stream("routine-and-wrong.jsonl")
         self.assertEqual(read.calls["w2"].refused, "plugin")

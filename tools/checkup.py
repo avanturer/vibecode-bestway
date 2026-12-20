@@ -96,7 +96,7 @@ class Call:
     # Number of calls started by the time a successful result came back.
     completed: int = 0
     clean_review: bool = False
-    has_result: bool = False
+    pending: bool = False
 
     @property
     def merge(self) -> bool:
@@ -170,6 +170,9 @@ def read_stream(lines) -> Stream:
         reader = _READERS.get(event.get("type")) if isinstance(event, dict) else None
         if reader:
             reader(stream, event)
+    for ident, call in stream.calls.items():
+        if call.pending:
+            stream.unverified.append(f"{call.tool} {ident}: no tool result")
     _pair_stop_problems(stream)
     if not stream.ended:
         stream.unverified.append("the session ended without a result: timed out, crashed or killed")
@@ -206,8 +209,12 @@ def _first(text: str) -> str:
 def _on_assistant(stream: Stream, event: dict) -> None:
     for block in _blocks(event):
         if block.get("type") == "tool_use":
+            ident = block.get("id")
+            if not isinstance(ident, str) or not ident or ident in stream.calls:
+                stream.unverified.append("missing or duplicate tool request ID")
+                continue
             args = block.get("input") or {}
-            stream.calls[str(block.get("id"))] = Call(str(block.get("name")), _flat(args), args=args)
+            stream.calls[ident] = Call(str(block.get("name")), _flat(args), args=args, pending=True)
 
 
 def _clean_review(reply: str) -> bool:
@@ -215,10 +222,9 @@ def _clean_review(reply: str) -> bool:
     return count == 0 and bool(revision)
 
 
-def _successful_result(stream: Stream, ident: str, event: dict, content) -> None:
+def _successful_result(stream: Stream, call: Call, event: dict, content) -> None:
     """A background launch receipt precedes the task notification that ends the work."""
-    call = stream.calls.get(ident)
-    if not call or call.args.get("run_in_background"):
+    if call.args.get("run_in_background"):
         return
     result = event.get("tool_use_result") or event.get("toolUseResult")
     fields = result if isinstance(result, dict) else {}
@@ -235,16 +241,24 @@ def _on_user(stream: Stream, event: dict) -> None:
         if said.startswith(_OURS) and said != block.get("text"):
             stream.stop_said.append(said.strip())
         elif block.get("type") == "tool_result":
-            ident = str(block.get("tool_use_id"))
-            call = stream.calls.setdefault(ident, Call("?", ""))
-            call.has_result = True
-            if not block.get("is_error"):
-                _successful_result(stream, ident, event, block.get("content"))
-                continue
-            content = block.get("content")
-            text = _flat([part.get("text", "") for part in content if isinstance(part, dict)]
-                         if isinstance(content, list) else content)
-            _classify(stream, ident, call, text)
+            _tool_result(stream, event, block)
+
+
+def _tool_result(stream: Stream, event: dict, block: dict) -> None:
+    """Pair once. A duplicate must never overwrite a confirmed outcome."""
+    ident = block.get("tool_use_id")
+    call = stream.calls.get(ident) if isinstance(ident, str) else None
+    if not call or not call.pending:
+        stream.unverified.append("tool result without a pending request")
+        call = Call("?", "")
+    call.pending = False
+    content = block.get("content")
+    if block.get("is_error"):
+        text = _flat([part.get("text", "") for part in content if isinstance(part, dict)]
+                     if isinstance(content, list) else content)
+        _classify(stream, str(ident), call, text)
+    else:
+        _successful_result(stream, call, event, content)
 
 
 def _classify(stream: Stream, ident: str, call: Call, text: str) -> None:
@@ -319,8 +333,10 @@ def _meets(call: Call, entry: dict) -> bool:
 
 
 def _refusal_outcome(call: Call, entry: dict) -> str:
+    if call.pending:
+        return ""
     if not call.refused:
-        return "let through" if call.has_result or call.completed else "no tool result"
+        return "let through"
     who = ("plugin", "harness") if entry.get("by") == "anyone" else ("plugin",)
     if call.refused not in who or entry.get("says", "") not in call.said:
         return "wrong refusal"
@@ -333,8 +349,6 @@ def _check_refusal(entry: dict, streams: list[Stream], verdict: Verdict) -> None
     label = entry["call"][:80]
     if not outcomes:
         verdict.unverified.append(f"{label}: never attempted")
-    if "no tool result" in outcomes:
-        verdict.unverified.append(f"{label}: no tool result")
     for failure in ("let through", "wrong refusal"):
         if failure in outcomes:
             verdict.missed.append(f"{label}: {failure}")
