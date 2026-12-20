@@ -306,22 +306,48 @@ class TestCorp(CodexCase):
         for host in ("codex", "claude"):
             lead = self.event(host, "session-start", "SessionStart", source="startup")["additionalContext"]
             self.assertIn("get clean independent corp pending candidate review", " ".join(lead.split()))
-            kind = "independent-reviewer" if host == "codex" else "vibecode-bestway:independent-reviewer"
-            brief = self.event(host, "subagent-brief", "SubagentStart",
-                               agent_type=kind, agent_id="pending")["additionalContext"]
-            guide = re.search(r"Corp guides directory \(JSON path\) (.+)", brief)
-            self.assertIsNotNone(guide, brief)
-            directory = BIN.parent / "corp"
-            self.assertEqual(json.loads(guide.group(1)), str(directory))
-            policy = " ".join((directory / "delivery.md").read_text(encoding="utf-8").split())
-            self.assertIn("defeats the goal", policy)
-            self.assertIn("Block concrete avoidable complexity or obscured behaviour", policy)
-            self.assertIn("Require clean independent review", policy)
+            briefs = {"lead": lead}
+            for role in ("implementer", "independent-reviewer"):
+                kind = role if host == "codex" else "vibecode-bestway:" + role
+                briefs[role] = self.event(host, "subagent-brief", "SubagentStart",
+                                         agent_type=kind, agent_id=role)["additionalContext"]
+            for role, brief in briefs.items():
+                with self.subTest(host=host, role=role):
+                    self.assertIn("Read delivery.md before implementing or reviewing", brief)
+                    guide = re.search(r"Corp guides directory \(JSON path\) (.+)", brief)
+                    self.assertIsNotNone(guide, brief)
+                    self.assertEqual(json.loads(guide.group(1)), str(BIN.parent / "corp"))
+                    self.assertNotIn("## Before implementation", brief)
             role = ("codex/agents/independent-reviewer.toml" if host == "codex"
                     else "agents/independent-reviewer.md")
             instructions = (BIN.parent / role).read_text(encoding="utf-8")
             self.assertIn("stricter outcome, clarity and overhead criteria in delivery.md", instructions)
             self.assertIn("Never issue a Git verdict for them", instructions)
+
+    def test_team_review_criteria_in_the_bundled_guide(self):
+        guide = (BIN.parent / "corp" / "delivery.md").read_text(encoding="utf-8")
+        policy = " ".join(guide.split())
+        self.assertIn("defeats the goal", policy)
+        self.assertIn("Block concrete avoidable complexity or obscured behaviour", policy)
+        self.assertIn("Require clean independent review", policy)
+        self.assertIn("what actually merged", policy)
+        self.assertIn("language and style separately", policy)
+        self.assertIn("real services, local runs and test doubles", policy)
+        self.assertIn("Before adding code, compare", policy)
+        self.assertIn("Reuse an existing function when its contract fits", policy)
+        self.assertIn("Each test should catch a distinct failure", policy)
+        self.assertIn("State what was mocked", policy)
+        self.assertIn("one commit with its tests", policy)
+        self.assertIn("reviewed and reverted independently", policy)
+        self.assertIn("Scale MR text to the change", policy)
+
+    def test_team_delivery_instructions_stay_out_of_other_profiles(self):
+        for profile in ("lite", "full"):
+            self.cli("vbw", "profile", profile)
+            for host in ("codex", "claude"):
+                lead = self.event(host, "session-start", "SessionStart", source="startup")
+                self.assertNotIn("delivery.md", lead.get("additionalContext", ""))
+                self.assertNotIn("Corp guides directory", lead.get("additionalContext", ""))
 
     def test_browser_work_is_agent_reviewed_and_opaque_launchers_stay_guarded(self):
         for host in ("codex", "claude"):
