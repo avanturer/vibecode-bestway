@@ -333,6 +333,13 @@ class TestCorp(CodexCase):
         self.assertIn("what actually merged", policy)
         self.assertIn("language and style separately", policy)
         self.assertIn("real services, local runs and test doubles", policy)
+        self.assertIn("Before adding code, compare", policy)
+        self.assertIn("Reuse an existing function when its contract fits", policy)
+        self.assertIn("Each test should catch a distinct failure", policy)
+        self.assertIn("State what was mocked", policy)
+        self.assertIn("one commit with its tests", policy)
+        self.assertIn("reviewed and reverted independently", policy)
+        self.assertIn("Scale MR text to the change", policy)
 
     def test_team_delivery_instructions_stay_out_of_other_profiles(self):
         for profile in ("lite", "full"):

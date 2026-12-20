@@ -23,8 +23,9 @@ Verify every explanation against the final behaviour.
 ## Implementation and tests
 
 - Follow existing boundaries, file structure, naming and error handling. Make the
-  path from input to result easy to trace. Compare inputs, outputs, assumptions and
-  failures before reusing a similar function. Explain departures with a concrete case.
+  path from input to result easy to trace. Before adding code, compare the inputs,
+  outputs, assumptions and failure modes of similar functions. Reuse an existing
+  function when its contract fits. Explain departures with a concrete case.
 - Check guarantees from callers, libraries and the installed SDK. Keep boundary
   validation. Drop needless wrappers, repeated checks, aliases, speculative options
   and dependencies. Keep compatibility only for actual consumers or obligations.
@@ -83,8 +84,9 @@ remain. Do available checks yourself. Preserve personal review and approval.
 
 ## Commit and delivery
 
-- Keep one complete change with its tests. Split results that can be reviewed and
-  reverted independently. Omit debugging history. Never rewrite published history.
+- Keep each logical change in one commit with its tests. Split results that can be
+  reviewed and reverted independently. Omit debugging history. Never rewrite
+  published history.
   Match comparable commits in structure, verbs, type, case, punctuation and detail.
   Use one concrete subject and a real task key if known. Add a body only for a
   missing reason, constraint or consequence. Verify staged paths, index and message
