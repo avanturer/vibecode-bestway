@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.9.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.9.1-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -1119,12 +1119,13 @@ A changed script or scope needs another review. The bundled
 runtime, reviewer response and effects. Browser activity and arbitrary scripts can
 escape hook visibility. Existing host, workspace and company controls still apply.
 
-For [team delivery](plugin/corp/delivery.md), verify the actual base, run team
-checks and independently review the entire candidate before asking the owner.
-Check usefulness against the original request, correctness, readability and
-unnecessary work. Get independent review of behaviour changes on the approved
-local commit before requesting a push. Verify the registered diff against the team
-base. A check of pending files cannot certify a commit.
+For [team delivery](plugin/corp/delivery.md), use accepted changes as examples
+and match the language of each file and discussion. Run team checks and get an
+independent review of the full candidate against the actual base. Check usefulness,
+correctness, readability, cost and downstream effects. Tell the owner what ran,
+what was simulated and which decisions remain. Behaviour changes also need
+independent review of the approved commit before push. Verify the recorded
+verdict against the actual Git diff.
 
 Only the lead may commit. Stage the reviewed paths and use `git commit -m "…"`.
 Check the exact message and staged diff. Approve with the displayed `+commit CODE`.

@@ -1,32 +1,40 @@
 # Work colleagues will see
 
-## Start with the outcome
+## Before implementation
 
-Identify the requested deliverable, its real consumer, representative inputs and
-observable success condition. Preserve them through implementation and review.
-A smaller probe can inform the next step. Keep going to the requested result.
-If access or an owner decision really blocks it, finish independent work and
-state the exact gap. Never silently narrow the task to make a check pass.
+Confirm the outcome, consumer, representative input and success criterion.
+Verify the target branch and current base. A private probe can inform the next step.
+Keep going to the requested result. If blocked, finish independent work and name
+the gap. Never narrow the task just to pass a check.
 
-Confirm the actual target branch and base from project rules and recent accepted
-changes. Check comparable code, review feedback, callers, tests and commit examples.
-Use local conventions for language, ticket keys and message format. Never invent a key.
-Keep research artifacts and local setup private. Deliver the smallest complete change.
+Read project rules and the closest accepted code, tests, commits and merged
+reviews of similar scope. Trace feedback to the revision and what actually merged.
+Follow repeated practice. A draft question or personal preference alone sets no
+team rule. Flag missing examples and conflicts. Explicit instructions take priority.
+Reuse findings while their sources remain current.
 
-## Read the result as its next maintainer
+Infer language and style separately for code, tests, README, commits, MR text
+and discussions. Follow each artifact's examples regardless of the chat language.
+Match what the team documents. For a terse style, use one sentence for a reason,
+invariant, ordering constraint or risk. Add detail where misuse is likely. Avoid
+narrating steps or adding docstrings and Args or Returns sections by default.
+Verify every explanation against the final behaviour.
 
-- Can the reader see the input, decision and result directly? Prefer an existing
-  function, ordinary data and clear domain names. Expand dense filtering into a loop
-  when clearer. Remove dead branches, extra aliases, speculative options and unrelated
-  churn. Keep validation at the boundary. Drop a repeated check only after verifying
-  the guarantee. Explain only surprising reasons and contracts.
-- What real case needs this dependency, abstraction or compatibility path? Check
-  supported consumers, configs and migration obligations. Keep optional performance
-  tooling out of basic correctness checks. Cover the failure with a small example.
-- For I/O, reproduce the failing input. Distinguish empty results from read errors.
-  Check the installed SDK's retries, timeouts, idempotency and total attempts before
-  adding another loop. Fake only the I/O boundary in transformation tests. Check
-  real formats separately when they matter.
+## Implementation and tests
+
+- Follow existing boundaries, file structure, naming and error handling. Make the
+  path from input to result easy to trace. Compare inputs, outputs, assumptions and
+  failures before reusing a similar function. Explain departures with a concrete case.
+- Check guarantees from callers, libraries and the installed SDK. Keep boundary
+  validation. Drop needless wrappers, repeated checks, aliases, speculative options
+  and dependencies. Keep compatibility only for actual consumers or obligations.
+  Keep optional acceleration out of basic correctness checks. Avoid unrelated edits.
+- Reproduce I/O failures. Distinguish an empty result from an error. Check retries,
+  timeouts, idempotency and total calls before adding a retry loop. Fake only the
+  I/O boundary in transformation tests. Verify real formats separately when needed.
+- Each test should catch a distinct failure or protect a contract or material risk.
+  For fixes, reproduce the bug with a failing test where possible. If unsure, try
+  the fault locally in isolation. Combine duplicates only if coverage survives.
 - For models, verify added branches help actual inputs, including truncation. Separate
   shared and modality-specific contracts. Keep preprocessing and inference options
   with the model adapter. Supply batch construction at a clear boundary without
@@ -36,45 +44,66 @@ Keep research artifacts and local setup private. Deliver the smallest complete c
   whether changed data, metrics, splits or ranking require a benchmark version.
   Apply experiments.md for data, evidence and remote runs.
 
-## Mandatory independent review before showing the owner team code
+## Before the owner sees team code
 
-1. Read the complete candidate against the verified base, including staged, unstaged,
-   new and generated files, tests, SQL, config and message. Remove debug output,
-   private paths and sensitive metadata. Run notebooks in order in a clean kernel
-   and inspect saved outputs. Check relevant edge cases, run the team's checks and
-   verify actual test discovery. Report any gaps.
-2. Request fresh independent **corp pending candidate** review. Give the original
-   task, real use case, base and exact pending paths including new files. The reviewer
-   must trace a representative input through the intended entry point to the result.
-   Block a missing integration, a shortcut, filter, fallback or manual step that
-   defeats the goal, or claims unsupported by actual checks. Check hidden constraints,
-   empty, invalid and boundary inputs, failure propagation and test relevance.
-3. Independently check readability and overhead. Identify the exact unclear flow,
-   needless layer, extra pass, I/O or dependency, its cost to readers or runtime,
-   and a simpler equivalent. Block concrete avoidable complexity or obscured behaviour.
-   Keep justified complexity. Personal taste and line quotas are insufficient reasons.
-   Report outcome, correctness, clarity and cost separately with evidence.
-4. Resolve blockers together, simplify and verify affected paths again. Require clean
-   independent review of changes against the retained version before declaring readiness.
-   Reuse verified work on unchanged inputs. Give the owner one concise preview with
-   result, full scope, evidence, remaining risks and the exact next action.
+The lead reads the full diff against the current official base, including staged,
+unstaged, new and generated files, tests, SQL, config, docs and proposed MR text.
+Remove debugging and private artifacts. Run notebooks in order in a clean kernel
+and inspect outputs and metadata. Run available required checks and verify which
+tests executed. Report gaps.
+
+Request a fresh independent **corp pending candidate** review. Give the original
+task, real use case, base and exact pending paths including new files. The reviewer
+independently reads the task, final diff and accepted examples. Assess each point
+on evidence without requiring a fixed report format.
+
+- **Usefulness.** Trace a representative input through the intended entry point.
+  Block missing integration or a shortcut, filter or manual step that defeats the goal.
+- **Correctness.** Check empty, invalid and boundary inputs, failure propagation,
+  callers, interfaces and configuration together.
+- **Evidence.** Which failures do the tests catch? Distinguish real services, local
+  runs and test doubles. Block claims beyond the evidence.
+- **Clarity.** Compare structure, names, explanations and team-facing text with
+  accepted practice. Flag substantiated deviations as quality findings.
+- **Cost.** Can a layer, test, dependency, pass or service call go without losing
+  behaviour or guarantees? Block concrete avoidable complexity or obscured behaviour.
+- **Effects.** Trace consequences for users, colleagues, other systems, CI, data and
+  artifacts before any visible action.
+
+For each material finding give location, trigger, consequence and remedy. Distinguish
+requirements and real risks from taste. Length alone never blocks. Fix in-scope
+issues together and rerun affected checks. Require clean independent review of the
+final candidate, using the retained version for changes. Reuse unchanged evidence.
+
+Give the owner one short summary of the change, benefit, checks, limits and next
+action. State what was mocked. Link the full diff and reviewed revision or list
+the exact pending changes.
+Identify real decisions by file and line, options and consequences. Say when none
+remain. Do available checks yourself. Preserve personal review and approval.
 
 ## Commit and delivery
 
-- Prefer one coherent commit with tests. Split independent results only. Stage just
-  the intended paths, verify index, new files and short message explaining why.
-  Obtain +commit. Before push verify the official base and actual committed diff
-  with `vbw diff-id`. For behaviour changes require fresh independent Git review
-  and verify its recorded verdict. Pending review cannot certify a commit.
+- Keep one complete change with its tests. Split results that can be reviewed and
+  reverted independently. Omit debugging history. Never rewrite published history.
+  Match comparable commits in structure, verbs, type, case, punctuation and detail.
+  Use one concrete subject and a real task key if known. Add a body only for a
+  missing reason, constraint or consequence. Verify staged paths, index and message
+  before requesting +commit.
+- Before push verify the official base and actual committed diff with `vbw diff-id`.
+  Behaviour changes require fresh independent Git review and a recorded verdict.
+  Pending review cannot certify a commit.
 - Trace effective CI rules, includes, triggers, manual jobs, allowed failures,
   execution identity and final destinations before any action, including push.
   A dev label can still write production. Check required jobs and artifacts directly.
   For a release, activation or production effect prepare verification and rollback.
-  Respect owner-only final steps and stop before the trigger, even an indirect one.
+  Stop before any trigger reserved for the owner, including indirect production changes.
 - Messengers are always read-only. Draft in the assistant chat only. No plus reply
   grants an exception. Use approved read-only access for internal research.
-- Keep MR text and GitLab replies short. Say what changed, why, evidence and remaining risk.
-  Preview each permitted visible action including automated effects. Require separate +publish
+- Scale MR text to the change. Give reason, effect and checks. For experiments
+  include comparison conditions, results and limits. For risky changes include impact
+  and rollback. Start review comments with the condition and consequence. Skip filler,
+  empty sections and diff recaps.
+- Preview each permitted visible action including automated effects. Require separate +publish
   even for browser actions. Check actual remote state before retrying an uncertain
   action. Never reuse consumed approval. If hooks are unavailable, disclose the gap.
   Leave a draft when required authority cannot be verified.

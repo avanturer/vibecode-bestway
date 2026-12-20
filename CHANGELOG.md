@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.9.1
+
+- In `corp`, check accepted examples before implementation and match the language
+  of each artifact. Independent review now distinguishes live checks from test
+  doubles and highlights decisions that need the owner.
+
 ## v4.9.0
 
 - Corporate messengers are read-only. Recognised writes are refused even with
