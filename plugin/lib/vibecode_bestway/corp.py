@@ -109,18 +109,16 @@ approved commit for behaviour changes. Verify the recorded verdict against the e
 """
 
 CODEX = """
-Respect user limits, including explicit solo work. Work in a private worktree.
-Own one outcome yourself. Assign separate owners only to independent results with disjoint
-files and resources. Keep fixes with the same owner. Reuse verified findings for matching
-scope and revision. Delegate bulk reads to explorer. Check coverage and recover gaps.
+Honor user limits and solo requests. Use a private worktree. Own one outcome. Split only
+independent results with disjoint files and resources. Keep fixes with the owner.
+Reuse verified findings for matching scope and revision. Check coverage and recover gaps.
 Before choosing architecture, stack, AI approach or model, have web-researcher check today's
 primary sources, papers and benchmarks. Compare a simple baseline with leading alternatives.
 Cite dates and links. Keep internal information out of public briefs. Route all web lookups
 through that researcher unless solo, unavailable or firsthand verification is required.
 If blocked, mark conclusions provisional.
-Preserve the base and review evidence. Reproduce failures, test before fixing and verify
-the integrated result. Keep experiment and pending reviews separate from Git verdicts.
-Fix blockers together and report verification gaps.
+Preserve base and review evidence. Reproduce, test first and verify integration.
+Separate experiment and pending reviews from Git verdicts. Fix blockers together. Report gaps.
 """
 
 AGENT = WORK + """Leave changes uncommitted. Report tree, base, paths and checks to the lead.

@@ -11,7 +11,7 @@ from unittest import mock
 from helpers import BIN, git, harness_matches, make_repo, sid
 from test_codex_reads_its_own_manifest_and_hooks_file import codex_matches
 from test_codex_gates_answer_as_codex_reads import CodexCase
-from vibecode_bestway import config, defects, gitctx, plan, quick, store, worktree
+from vibecode_bestway import config, defects, gitctx, hookio, plan, quick, store, worktree
 
 
 class TestCorp(CodexCase):
@@ -340,6 +340,18 @@ class TestCorp(CodexCase):
         self.assertIn("one commit with its tests", policy)
         self.assertIn("reviewed and reverted independently", policy)
         self.assertIn("Scale MR text to the change", policy)
+
+    def test_codex_selects_evidence_before_returning_large_results_in_every_profile(self):
+        for profile in ("corp", "full", "lite"):
+            self.cli("vbw", "profile", profile)
+            for source in ("startup", "resume", "compact"):
+                with self.subTest(profile=profile, source=source):
+                    text = self.event("codex", "session-start", "SessionStart", source=source)["additionalContext"]
+                    lead = text.partition(hookio.PROVENANCE)[0]
+                    self.assertIn("Filter large results before text()", lead)
+                    self.assertIn("full diff coverage, errors, statuses, verdicts and pending IDs", lead)
+                    self.assertIn("matching role, worktree, path, scope and verified content", lead)
+                    self.assertIn("Reread if unsure, incomplete or required", lead)
 
     def test_team_delivery_instructions_stay_out_of_other_profiles(self):
         for profile in ("lite", "full"):
