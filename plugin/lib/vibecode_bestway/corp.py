@@ -39,7 +39,7 @@ def project(ctx, replace: str | None) -> int:
     if config.profile(ctx) != config.CORP:
         print("The project map requires corp.", file=sys.stderr)
         return 1
-    path = store.tier_b(ctx, "project.md")
+    path = store.tier_b(ctx, "corp", "project.md")
     try:
         if replace is not None:
             body = _map_input()
@@ -87,8 +87,9 @@ No logs, messages, personal details, secrets or approvals. Respect read-only tas
 retention rules. Outside Git use the workspace's designated source. Never mix projects.
 Handle private work yourself. Self-check local probes. For remote experiments get fresh
 independent-reviewer preflight on exact code and bounds before execution. Arrange it yourself.
-Within policy, personal Jupyter including a new server and truly private jobs in existing quota
-need no user approval. Reuse sessions, batch trials, verify before retrying. Use faster hardware
+For verified private work within quota, use the normal JupyterHub browser session as in
+experiments.md. No routine user approval, even for a new personal server. Opaque connectors
+retain their gates. Reuse sessions, batch trials, verify before retrying. Use faster hardware
 when justified. Limit time and cost. Always release and verify your own allocations.
 Ask only for necessary personal login, authority or a material unresolved decision. Continue
 independent work. Keep one private task note for long runs with goal, evidence, review ID,

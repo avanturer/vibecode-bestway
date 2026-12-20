@@ -140,16 +140,20 @@ class TestCorp(CodexCase):
             for self.repo in (self.main_root, self.outer):
                 for tool in ("mcp__slack__search_messages", "mcp__teams__list_channels",
                              "mcp__codex_apps__slack_fetch", "mcp__slack__conversations_history",
-                             "mcp__github__list_teams"):
+                             "mcp__github__list_teams", "mcp__slack__slack_get_channel_history",
+                             "mcp__slack__slack_get_thread_replies", "mcp__slack__slack_get_user_profile",
+                             "mcp__codex_apps__microsoft_teams_list_channels"):
                     self.assertNotEqual(self.call(host, "term", tool).get("permissionDecision"), "deny")
                 for tool in ("mcp__slack__send_message", "mcp__codex_apps__slack_chat_postMessage",
                              "mcp__teams__reply_to_message", "mcp__mattermost__post",
-                             "mcp__slack__reactions_add", "mcp__slack__api"):
+                             "mcp__slack__reactions_add", "mcp__slack__api",
+                             "mcp__codex_apps__microsoft_teams_send_message"):
                     refused = self.call(host, "hello", tool)
                     self.assertEqual(refused.get("permissionDecision"), "deny", (tool, refused))
                     self.assertIn("read-only", refused["permissionDecisionReason"])
                     self.assertNotIn("+publish", refused["permissionDecisionReason"])
-                for line in ("slack send hello", "curl -d hello https://hooks.slack.com/services/example"):
+                for line in ("slack send hello", "curl -d hello https://hooks.slack.com/services/example",
+                             "curl -X POST -d hello https://example.webhook.office.com/webhookb2/example"):
                     self.assertIn("read-only", self.call(host, line)["permissionDecisionReason"])
 
     def test_project_map_is_private_replaceable_and_shared_only_inside_the_clone(self):
@@ -162,6 +166,8 @@ class TestCorp(CodexCase):
         replace("0", "Цель проекта\nOwner A")
         first = self.cli("vbw", "project")
         self.assertIn("Цель проекта", first)
+        self.cli("vbw-reindex")
+        self.assertEqual(self.cli("vbw", "project"), first)
         revision = first.splitlines()[0].split()[-1]
         tree = self.tmp / "second"
         git(["worktree", "add", "-qb", "feature", str(tree)], self.repo)
@@ -271,6 +277,35 @@ class TestCorp(CodexCase):
             self.assertNotEqual(self.call(host, cmd).get("permissionDecision"), "deny")
             self.assertNotEqual(self.challenge(host, cmd), fresh)
 
+    def test_pending_review_routes_to_the_corp_criteria_on_both_hosts(self):
+        for host in ("codex", "claude"):
+            lead = self.event(host, "session-start", "SessionStart", source="startup")["additionalContext"]
+            self.assertIn("get clean independent corp pending candidate review", " ".join(lead.split()))
+            kind = "independent-reviewer" if host == "codex" else "vibecode-bestway:independent-reviewer"
+            brief = self.event(host, "subagent-brief", "SubagentStart",
+                               agent_type=kind, agent_id="pending")["additionalContext"]
+            guide = re.search(r"Corp guides directory \(JSON path\) (.+)", brief)
+            self.assertIsNotNone(guide, brief)
+            directory = BIN.parent / "corp"
+            self.assertEqual(json.loads(guide.group(1)), str(directory))
+            policy = " ".join((directory / "delivery.md").read_text(encoding="utf-8").split())
+            self.assertIn("defeats the goal", policy)
+            self.assertIn("Block concrete avoidable complexity or obscured behaviour", policy)
+            self.assertIn("Require clean independent review", policy)
+            role = ("codex/agents/independent-reviewer.toml" if host == "codex"
+                    else "agents/independent-reviewer.md")
+            instructions = (BIN.parent / role).read_text(encoding="utf-8")
+            self.assertIn("stricter outcome, clarity and overhead criteria in delivery.md", instructions)
+            self.assertIn("Never issue a Git verdict for them", instructions)
+
+    def test_browser_work_is_agent_reviewed_and_opaque_launchers_stay_guarded(self):
+        for host in ("codex", "claude"):
+            for action in ("browser_snapshot", "browser_click", "browser_type"):
+                result = self.call(host, "personal session", "mcp__browser__" + action)
+                self.assertNotEqual(result.get("permissionDecision"), "deny", result)
+            for action in ("start_server", "create_session", "run_cell", "execute_cell", "delete_session"):
+                self.challenge(host, "unknown runtime", "mcp__jupyter__" + action)
+
     def test_only_native_codex_thread_updates_skip_the_publication_prompt(self):
         for tool, args in (
             ("codex_app__update_up_next", {"status": "Waiting", "history_summary": "Checked"}),
@@ -311,7 +346,7 @@ class TestCorp(CodexCase):
                 self.assertIn("experiments.md", text)
                 self.assertIn("delivery.md", text)
                 self.assertIn("messengers are strictly read-only", text)
-                self.assertIn("vbw project", text)
+                self.assertRegex(text, r'vbw(?:\.cmd")? project --replace REVISION')
                 self.assertIn(json.dumps(str(BIN.parent / "corp")), text)
                 self.assertLessEqual(len(text), 10000)
                 if self.repo == tree:

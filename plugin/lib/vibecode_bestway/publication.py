@@ -457,11 +457,20 @@ def _action(event: hookio.HookEvent, root: Path, target: Path, word: str) -> str
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
+def _notebook_action(tool: str) -> bool:
+    """An opaque notebook tool cannot establish private scope from its name."""
+    return bool(re.search(r"__jupyter(?:hub)?_{1,2}(?:execute|restart|shutdown|stop|interrupt)(?:_|$)", tool, re.I))
+
+
 def _external(event: hookio.HookEvent, promotes, places: set[Path]) -> list[tuple[list[str], Path]]:
     cwd = Path(event.cwd)
     if event.tool_name != "Bash":
         name = event.tool_name.rsplit("__", 1)[-1]
-        return [([], cwd)] if "__" in event.tool_name and _PUBLIC.fullmatch(name) else []
+        if "__" in event.tool_name and _PUBLIC.fullmatch(name):
+            return [([], cwd)]
+        if _notebook_action(event.tool_name) and workspace.corporate(event.cwd):
+            return [([], cwd)]
+        return []
     line = str(event.tool_input.get("command", ""))
     return list(_targets(line, cwd, promotes, places))
 
@@ -568,19 +577,25 @@ def _scopes(places: set[Path]) -> tuple[set[Path], bool, bool]:
 
 
 _MESSENGER = re.compile(
-    r"(?:^|[_./-])(?:slack|teams|mattermost|discord|telegram|rocket[._-]?chat|google[_-]?chat|"
-    r"zoom[_-]?chat|messenger)(?:$|[_./-])|__chat$", re.I
+    r"(?:^|[_./-])(?:slack|(?:microsoft[_-]?|ms[_-]?)?teams|mattermost|discord|telegram|"
+    r"rocket[._-]?chat|google[_-]?chat|zoom[_-]?chat|messenger)(?:$|[_./-])|__chat$", re.I
 )
 _CHAT_READ = re.compile(
-    r"(?:(?:slack|teams|mattermost|discord|telegram|google_chat)_)?"
-    r"(?:(?:search|fetch|read|get|list|find)(?:_(?:messages?|threads?|channels?|users?|"
-    r"conversations?|history|replies|profile|info|permalink))?|conversations_(?:history|replies|list|info))", re.I
+    r"(?:search|fetch|read|get|list|find)(?:_(?:messages?|threads?|channels?|users?|"
+    r"conversations?|(?:channel_)?history|(?:thread_)?replies|(?:user_)?profile|info|permalink))?"
+    r"|conversations_(?:history|replies|list|info)", re.I
 )
 
 
 def _chat_write(tool: str) -> bool:
     provider, separator, operation = tool.rpartition("__")
-    if not separator or not (_MESSENGER.search(provider) or _MESSENGER.match(operation)):
+    if not separator:
+        return False
+    # Some hosts put the service in the operation, others in the provider.
+    prefix = _MESSENGER.match(operation)
+    if prefix:
+        operation = operation[prefix.end():]
+    elif not _MESSENGER.search(provider):
         return False
     return not _CHAT_READ.fullmatch(operation)
 
@@ -593,7 +608,7 @@ def _chat_command(argv: list[str]) -> bool:
         return len(argv) < 2 or not _CHAT_READ.fullmatch(argv[1])
     if program not in _SEND:
         return False
-    return any(re.search(r"https?://(?:[\w.-]+\.)?(?:slack\.com|teams\.microsoft\.com|discord\.com|"
+    return any(re.search(r"https?://(?:[\w.-]+\.)?(?:slack\.com|teams\.microsoft\.com|webhook\.office\.com|discord\.com|"
                          r"api\.telegram\.org|chat\.googleapis\.com|graph\.microsoft\.com/[^/]+/(?:chats|teams))"
                          r"(?:[/:?#]|$)", value, re.I) for value in argv[1:])
 

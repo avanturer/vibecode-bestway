@@ -47,6 +47,21 @@ with explicit transition and stop criteria. No commit is needed.
    variants inside the reviewed bounds. New cells, dependencies, sources, outputs or
    limits require fresh review. Reassess effects separately. Continue safe local work.
 
+## Personal JupyterHub in the browser
+
+Use the existing approved browser session. Inspect the Hub control panel and running
+kernels, workspace sharing and effective quota. Select the suitable personal server
+or start one within the verified limits. Use a private notebook and compare the actual
+ordered cell sources with the reviewed inputs before executing. Check outputs, job state
+and usage after each stage. Stop your kernel and, for an otherwise idle allocation you
+started, stop the server in the control panel. Refresh to confirm release.
+
+The agent enforces these steps. Browser hooks cannot see the live notebook or prove
+privacy. The file check grants no tool permission. Generic notebook connectors and
+job launchers may still require confirmation. Choose a suitable supported workflow
+up front. Never route around a refusal. If scope or review cannot be established,
+continue local preparation and report the specific gap.
+
 ## Run and release
 
 - Reuse the normal authenticated session. Group unavoidable personal logins early.

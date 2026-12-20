@@ -1111,8 +1111,10 @@ service permissions for enforcement across browsers, scripts and other clients.
 
 For [private experiments](plugin/corp/experiments.md), the lead arranges independent
 review of remote code and its limits, reuses suitable sessions and verifies cleanup.
-A personal Jupyter server within existing rights and quota needs no routine Bestway
-confirmation. A changed script or scope needs another review. The bundled
+In the normal JupyterHub browser workflow, a verified personal server within
+existing rights and quota needs no routine Bestway confirmation. Generic job
+and notebook connectors cannot prove that scope and retain publication checks.
+A changed script or scope needs another review. The bundled
 `experiment.py` compares files with the reviewed ID. The agent must verify the live
 runtime, reviewer response and effects. Browser activity and arbitrary scripts can
 escape hook visibility. Existing host, workspace and company controls still apply.
