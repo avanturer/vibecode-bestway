@@ -585,7 +585,7 @@ def _mr_api_write(argv: list[str]) -> bool:
         return True
     methods = [value.lstrip("=").upper() for flag, value in options if flag in ("-X", "--method")]
     fields = [value for flag, value in options if flag in ("-f", "-F", "--field", "--raw-field", "--input")]
-    if methods == ["GET"] or not (methods or fields):
+    if methods in (["GET"], ["HEAD"]) or not (methods or fields):
         return False
     return _targets_mr(positional[1], fields)
 

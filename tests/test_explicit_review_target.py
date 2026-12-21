@@ -219,6 +219,7 @@ class TestTarget(corp.CorpCase):
                          '-X POST projects/1/issues/7/notes --field="body=See projects/1/merge_requests/7"',
                          '-X POST "projects/$PROJECT_ID/issues/7/notes" -f body=Reviewed',
                          '-X POST "projects/1/merge_requests/$MR_IID/notes" -f body=Reviewed',
+                         '-i -X HEAD "projects/$PROJECT_ID/repository/files/README.md?ref=main"',
                          '-X GET "projects/1/merge_requests/$MR_IID" --raw-field=render_html=true',
                          '-XGET projects/1/merge_requests -fstate=opened',
                          '-X GET projects/1/merge_requests -Fstate=opened',
