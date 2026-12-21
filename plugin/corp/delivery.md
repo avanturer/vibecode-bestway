@@ -104,11 +104,12 @@ remain. Do available checks yourself. Preserve personal review and approval.
   Use one concrete subject and a real task key if known. Add a body only for a
   missing reason, constraint or consequence. Verify staged paths, index and message
   before requesting +commit.
-- Before pushing behaviour changes, verify the team's actual target (and live MR
+- Before push, verify the team's actual target (and live MR
   if open), fetch it and run `vbw diff-id --base BRANCH` in the committed checkout.
   Pass that tree, base SHA, HEAD and diff ID to a fresh independent Git reviewer.
   Run `vbw diff-id --check --base BRANCH` there before publication. Stop on a gap
-  or mismatch. Push only the reviewed HEAD and name the same target on the MR.
+  or mismatch. Push with `git push origin HEAD`. Verify the remote source equals
+  that HEAD and use `glab mr create --target-branch BRANCH` in the same checkout.
   Pending review cannot certify a commit. Never import verdicts from another clone.
 - Trace effective CI rules, includes, triggers, manual jobs, allowed failures,
   execution identity and final destinations before any action, including push.

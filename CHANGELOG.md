@@ -2,9 +2,10 @@
 
 ## v4.9.3
 
-- Use `vbw diff-id --base BRANCH` before an MR when the team targets a different
-  branch from the default. Codex can start the review from a linked corp folder.
-  `vbw diff-id --check` verifies the recorded verdict against the base and HEAD.
+- Select the team's branch with `vbw diff-id --base BRANCH` before review.
+  Codex can start the review from a linked corp folder. In corp, direct pushes
+  and GitLab MR creation require a clean verdict on the exact base and HEAD.
+  Push the current branch to origin and use `glab mr create --target-branch BRANCH`.
 - Large tool results and repeated document reads filled long Codex conversations.
   All profiles now tell the lead to select excerpts before returning results,
   check that documents are still current and recover missing parts of a review.

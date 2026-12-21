@@ -608,6 +608,8 @@ def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str,
     row, trunk = _newest_review(ctx, record, branch) if branch and patch else ({}, "")
     if not row or row.get("patch") == patch:
         return None
+    if record.get("base_sha") and not _same_base(record, row):
+        return None
     then = str(row["head"])
     before = _numstat(ctx, [f"{trunk}...{then}"])
     files = sorted(set(before) | set(_numstat(ctx, [f"{trunk}...{head}"])))
@@ -636,6 +638,11 @@ def _findings_lost(row: dict[str, Any]) -> str:
     if row.get(FINDINGS_CUT):
         return f"its findings were cut at {FINDINGS_CHARS:,} characters"
     return ""
+
+
+def _same_base(record: dict, row: dict) -> bool:
+    prior = row.get("comparison", {})
+    return prior.get("base") == record["base"] and prior.get("base_sha") == record["base_sha"]
 
 
 def _newest_review(ctx: GitContext, record: dict[str, Any], branch: str) -> tuple[dict[str, Any], str]:
@@ -917,6 +924,8 @@ def _record_here(ctx: GitContext, base: str = "") -> dict[str, Any]:
 
 
 def _target_record(ctx: GitContext, target: str, opened: dict) -> dict:
+    if target in ("HEAD", ctx.branch):
+        return {"error": "Select the actual review base, distinct from HEAD and the source branch."}
     if not isinstance(target, str) or _git(ctx, ["check-ref-format", f"refs/heads/{target}"]) is None:
         return {"error": "Invalid review base. Use the branch name without a remote prefix."}
     sha = _git(ctx, ["rev-parse", "--verify", f"refs/remotes/origin/{target}^{{commit}}"])

@@ -7,7 +7,7 @@ from unittest import mock
 
 from helpers import BIN, git
 import test_corp_profile as corp
-from vibecode_bestway import mergecheck
+from vibecode_bestway import mergecheck, pullrequest
 
 
 class TestTarget(corp.CorpCase):
@@ -94,6 +94,7 @@ class TestTarget(corp.CorpCase):
         self.assertEqual(named, self.diff("--check", "--base", "develop"))
         self.assertIn("HEAD", self.call("codex", "git push origin main:topic")["permissionDecisionReason"])
         self.assertIn("develop", self.call("codex", "glab mr create --target-branch master")["permissionDecisionReason"])
+        git(["update-ref", "refs/remotes/origin/topic", "HEAD"], self.repo)
         self.challenge("codex", "glab mr create --target-branch develop")
         wrong_source = "glab mr create --target-branch develop --source-branch other"
         self.assertIn("topic", self.call("codex", wrong_source)["permissionDecisionReason"])
@@ -113,10 +114,42 @@ class TestTarget(corp.CorpCase):
         self.review("SubagentStop", "next", "VERDICT: 1 blocking on " + named)
         self.assertIn("blocking", self.diff("--check", ok=False))
 
+    def test_stop_publication_from_a_different_branch_or_client(self):
+        self.diff("--base", "develop")
+        git(["switch", "-qc", "other"], self.repo)
+        for command in ("git push origin topic", "glab mr create -s topic -b master",
+                        "glab -R team/project mr create -b master"):
+            with self.subTest(command=command):
+                reason = self.call("codex", command)["permissionDecisionReason"]
+                self.assertNotIn("+publish", reason)
+        result = self.event("codex", "pre-tool", "PreToolUse", tool_name="mcp__gitlab__create_merge_request",
+                            tool_input={"source_branch": "topic", "target_branch": "master"})
+        self.assertIn("glab mr create", result["permissionDecisionReason"])
+
+    def test_review_cannot_publish_another_diff_or_skip_new_files(self):
+        named = self.diff("--base", "develop")
+        self.review("SubagentStart", "reviewer")
+        self.review("SubagentStop", "reviewer", "VERDICT: 0 blocking on " + named)
+        git(["update-ref", "refs/remotes/origin/topic", "HEAD^"], self.repo)
+        self.assertIn("origin/topic", self.call("codex", "glab mr create -b develop")["permissionDecisionReason"])
+        git(["update-ref", "refs/remotes/origin/topic", "HEAD"], self.repo)
+        for command in ("git push origin HEAD:develop", "git push origin HEAD -o merge_request.create",
+                        "git push -u origin HEAD --push-option=merge_request.target=master",
+                        "glab -R team/project mr create -b develop", "glab mr create -b develop -sother",
+                        "glab mr create -b develop --target-branch=master"):
+            with self.subTest(command=command):
+                self.assertNotIn("+publish", self.call("codex", command)["permissionDecisionReason"])
+        self.challenge("codex", "git push -u origin HEAD")
+        self.challenge("codex", "glab mr create -s topic -b develop")
+        self.diff("--base", "master")
+        brief = self.review("SubagentStart", "another")
+        self.assertIn("origin/master", brief)
+        self.assertNotIn(mergecheck.DELTA_REVIEW, brief)
+
     def test_target_must_exist_and_match_the_open_request(self):
-        for bad in ("missing", "develop~0"):
+        for bad in ("missing", "develop~0", "HEAD", "topic"):
             self.assertIn("base", self.diff("--base", bad, ok=False))
         self.diff("--base", "develop")
-        with mock.patch("vibecode_bestway.pullrequest.outstanding",
-                        return_value=[{"branch": "topic", "base": "master"}]):
-            self.assertIn("master", mergecheck._record_here(self.ctx())["error"])
+        pullrequest.opened(self.ctx(), "topic", "master", "office")
+        self.assertIn("master", self.diff("--check", ok=False))
+        self.assertIn("master", self.call("codex", "git push origin topic")["permissionDecisionReason"])

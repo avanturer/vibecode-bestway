@@ -140,7 +140,7 @@ class TestCorp(CorpCase):
                     self.assertIn("attribution", result["permissionDecisionReason"])
                     self.assertNotRegex(result["permissionDecisionReason"], r"\+(commit|publish)")
             self.challenge(host, 'git commit -m "Fix Codex export parsing"', word="commit")
-            self.challenge(host, 'glab mr create --description "Test Co-Authored-By parsing"')
+            self.challenge(host, 'glab mr note 7 -m "Test Co-Authored-By parsing"')
             self.assertNotEqual(self.call(host, f'git log --grep="{credit}"').get("permissionDecision"), "deny")
 
     def test_tracker_and_attribution_rules_do_not_change_linked_full_or_lite(self):
@@ -183,8 +183,9 @@ class TestCorp(CorpCase):
         for host in ("claude", "codex"):
             for cmd in ("git diff", "glab mr view 7", "python -m unittest", "git log -3"):
                 self.assertNotEqual(self.call(host, cmd).get("permissionDecision"), "deny")
-            for cmd in ("git push origin feature", "sbatch training.sh", "glab mr create -t Title"):
-                self.challenge(host, cmd)
+            self.challenge(host, "sbatch training.sh")
+            for cmd in ("git push origin feature", "glab mr create -t Title"):
+                self.assertIn("diff-id --base", self.call(host, cmd)["permissionDecisionReason"])
             self.challenge(host, "message", "mcp__gitlab__create_issue")
             cmd = "glab mr note 7 -m preview"
             self.approve(host, self.challenge(host, cmd))

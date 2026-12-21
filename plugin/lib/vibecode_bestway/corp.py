@@ -107,8 +107,8 @@ target, content, revision, checks, risks and downstream effects once. Wait for a
 +commit for each commit or +publish per visible action including push, PR/MR, review,
 access request, shared job and deployment. Use the hook code when given. For uncovered tools
 require the same explicit word after preview. Reconfirm changes. Never bypass denial.
-Keep merge, release and owner-only gates. Before push get fresh independent review of the
-approved commit for behaviour changes. Verify the recorded verdict against the exact Git diff.
+Keep merge, release and owner-only gates. Before push, follow delivery.md to select the
+target, review the approved commit independently and verify the recorded verdict.
 """
 
 CODEX = """
