@@ -592,8 +592,11 @@ def _mr_api_write(argv: list[str]) -> bool:
 
 def _targets_mr(endpoint: str, fields: list[str]) -> bool:
     path, _, query = endpoint.partition("?")
-    opaque = path.strip("/").startswith("$") and "/" not in path.strip("/")
-    if opaque or re.search(r"/merge_requests(?:/[^/]+)?/?$", path):
+    # Variable IDs are unambiguous in a notes route. An unresolved resource is not.
+    notes = re.fullmatch(r"/?projects/[^/]+/(?:issues|merge_requests)/[^/]+/notes(?:/[^/]+)?/?", path)
+    if "$" in path and not notes:
+        return True
+    if re.search(r"/merge_requests(?:/[^/]+)?/?$", path):
         return True
     return any(item.partition("=")[0] == "target_branch" for item in fields + query.split("&"))
 

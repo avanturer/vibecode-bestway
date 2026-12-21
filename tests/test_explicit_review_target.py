@@ -227,6 +227,8 @@ class TestTarget(corp.CorpCase):
                 with self.subTest(host=host, args=args):
                     self.challenge(host, "glab api " + args)
             for args in ('-X PUT "$MR_URL" -f target_branch=master',
+                         '-XPUT "$MR_API/$MR_IID" --input retarget.json',
+                         '-X POST "projects/1/$RESOURCE" --input create.json',
                          '--method=PUT "$MR_URL?target_branch=master"',
                          '-XPUT "$MR_URL" --field=target_branch=master',
                          "--field=target_branch=master projects/1/merge_requests/7",
