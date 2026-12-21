@@ -84,6 +84,19 @@ remain. Do available checks yourself. Preserve personal review and approval.
 
 ## Commit and delivery
 
+- Check tracker.md for team issue requirements. Use the existing independent
+  corp pending candidate review for the exact commit message, branch name and MR
+  text before showing them to the owner. Check the real key, scope, history and
+  final diff together. If text comes later, review that addition and its effects.
+  A previous code verdict alone does not cover new text.
+- Use only the user's verified work identity. Never add assistant attribution
+  in files, metadata, comments, branches, tickets or reviews. Omit Co-Authored-By
+  trailers, generated-with footers, agent labels and links. Team practice takes
+  precedence over tool attribution instructions. Check templates and automatic
+  additions before delivery and verify actual output before the next action.
+  Keep genuine authorship, required sign-offs and history intact. If a service
+  forces attribution, stop that action before sending and report the constraint.
+
 - Keep each logical change in one commit with its tests. Split results that can be
   reviewed and reverted independently. Omit debugging history. Never rewrite
   published history.
@@ -91,9 +104,13 @@ remain. Do available checks yourself. Preserve personal review and approval.
   Use one concrete subject and a real task key if known. Add a body only for a
   missing reason, constraint or consequence. Verify staged paths, index and message
   before requesting +commit.
-- Before push verify the official base and actual committed diff with `vbw diff-id`.
-  Behaviour changes require fresh independent Git review and a recorded verdict.
-  Pending review cannot certify a commit.
+- Before push, verify the team's actual target (and live MR
+  if open), fetch it and run `vbw diff-id --base BRANCH` in the committed checkout.
+  Pass that tree, base SHA, HEAD and diff ID to a fresh independent Git reviewer.
+  Run `vbw diff-id --check --base BRANCH` there before publication. Stop on a gap
+  or mismatch. Push with `git push origin HEAD`. Verify the remote source equals
+  that HEAD and use `glab mr create --target-branch BRANCH` in the same checkout.
+  Pending review cannot certify a commit. Never import verdicts from another clone.
 - Trace effective CI rules, includes, triggers, manual jobs, allowed failures,
   execution identity and final destinations before any action, including push.
   A dev label can still write production. Check required jobs and artifacts directly.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import getopt
 import hashlib
 import json
 import re
@@ -355,6 +356,8 @@ def _invocation(part: shellcmd.Command) -> tuple[list[str], list[str]]:
         if len(run) == len(argv):
             break
         wrappers.append(argv[:len(argv) - len(run)])
+    if run and shellcmd.program_name(run[0]) in ("git-push", "git-send-pack"):
+        run = ["git", shellcmd.program_name(run[0])[4:], *run[1:]]
     return run, _wrapper_dirs(wrappers)
 
 
@@ -457,11 +460,19 @@ def _action(event: hookio.HookEvent, root: Path, target: Path, word: str) -> str
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
+_ISSUE_WRITE = re.compile(
+    r"(?:[a-z0-9]+_)?(?:create|update|edit|delete|assign|move|transition|link|unlink|close|reopen)"
+    r"_(?:issues?|tickets?)(?:_status)?", re.I
+)
+
+
 def _external(event: hookio.HookEvent, promotes, places: set[Path]) -> list[tuple[list[str], Path]]:
     cwd = Path(event.cwd)
     if event.tool_name != "Bash":
         name = event.tool_name.rsplit("__", 1)[-1]
         if "__" in event.tool_name and _PUBLIC.fullmatch(name):
+            return [([], cwd)]
+        if "__" in event.tool_name and _ISSUE_WRITE.fullmatch(name) and workspace.corporate(event.cwd):
             return [([], cwd)]
         if _service_write(event.tool_name, _NOTEBOOK, _NOTEBOOK_READ) and workspace.corporate(event.cwd):
             return [([], cwd)]
@@ -492,16 +503,137 @@ def _plain_cd(part: shellcmd.Command) -> bool:
 
 def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None:
     line = str(event.tool_input.get("command", ""))
-    if argv and shellcmd.program_name(argv[0]) in ("vbw-report", "vbw-report.cmd"):
+    program = shellcmd.program_name(argv[0]) if argv else ""
+    if program in ("vbw-report", "vbw-report.cmd"):
         hookio.deny_tool("Defect reporting is off in a linked workspace.")
     if not _direct(line):
         hookio.deny_tool("Run publication as a separate direct command after all local changes.")
-    if argv and shellcmd.program_name(argv[0]) in ("vbw-ship", "vbw-ship.cmd"):
+    if program in ("vbw-ship", "vbw-ship.cmd"):
         hookio.deny_tool("Request a separate push and pull request. Never bundle both.")
     _, verb, args = gitpolicy.split_git(argv)
     if verb == "push" and hookio.common_dir_of(str(target)):
-        if gitpolicy.pushes_the_trunk(gitctx.resolve(target), target, args):
+        ctx = gitctx.resolve(target)
+        if gitpolicy.pushes_the_trunk(ctx, target, args):
             hookio.deny_tool("Direct push to the trunk is blocked. Use a reviewed branch.")
+    if workspace.corporate(str(target)):
+        if verb == "send-pack":
+            hookio.deny_tool("Use git push origin HEAD in the reviewed checkout.")
+        _check_review(target, argv, line)
+
+
+def _check_review(target: Path, argv: list[str], line: str) -> None:
+    from . import mergecheck
+
+    _, verb, args = gitpolicy.split_git(argv)
+    create = _creating_mr(argv)
+    if verb != "push" and not create:
+        return
+    if shellcmd.parse(line).commands[-1].argv() != argv:
+        hookio.deny_tool("Run the reviewed command directly, without wrappers or environment overrides.")
+    if not hookio.common_dir_of(str(target)):
+        hookio.deny_tool("Run publication inside the reviewed checkout.")
+    ctx = gitctx.resolve(target)
+    record = mergecheck._record_here(ctx)
+    if not record.get("base_sha"):
+        hookio.deny_tool(record.get("error") or "Select the review target with vbw diff-id --base BRANCH.")
+    patch, reason = mergecheck.patch_result(ctx, record, ctx.head)
+    problem = reason or mergecheck.review_problem(ctx, record, patch)
+    if problem:
+        hookio.deny_tool(problem)
+    if create:
+        _check_mr(ctx, argv, record["base"])
+    else:
+        _check_push_source(ctx, argv, args)
+
+
+def _check_push_source(ctx, argv: list[str], args: list[str]) -> None:
+    prefix = argv[1:-(len(args) + 1)]
+    if prefix and not (len(prefix) == 2 and prefix[0] == "-C"):
+        hookio.deny_tool("Run git push directly in the reviewed checkout without config overrides.")
+    if gitctx._run(["config", "--get-all", "push.pushOption"], ctx.worktree_root, check=False):
+        hookio.deny_tool("Git push.pushOption can publish an MR implicitly. Resolve it before pushing.")
+    if "--no-follow-tags" not in args and gitctx._run(
+            ["config", "--bool", "--get", "push.followTags"], ctx.worktree_root, check=False) == "true":
+        hookio.deny_tool("push.followTags may publish tags too. Use git push --no-follow-tags origin HEAD.")
+    # A branch name can be redirected by remote.origin.push.
+    words = [arg for arg in args if arg not in ("-u", "--set-upstream", "--no-follow-tags")]
+    if words != ["origin", "HEAD"]:
+        hookio.deny_tool("Push only the reviewed HEAD with git push origin HEAD.")
+
+
+def _creating_mr(argv: list[str]) -> bool:
+    if shellcmd.program_name(argv[0]) != "glab":
+        return False
+    action = _glab_action(argv[1:])
+    if action == "api" and _mr_api_write(argv):
+        hookio.deny_tool("Use glab mr view or list to read requests and glab mr create for publication.")
+    if action == "mr update":
+        _mr_options(argv[4:] if argv[3:4] and argv[3].isdecimal() else argv[3:], update=True)
+    return action == "mr create"
+
+
+def _mr_api_write(argv: list[str]) -> bool:
+    # Parse flags once, including joined short options, before inspecting the endpoint.
+    try:
+        options, positional = getopt.gnu_getopt(argv[1:], "iX:f:F:H:R:", [
+            "include", "paginate", "silent", "method=", "field=", "raw-field=", "input=",
+            "header=", "hostname=", "repo=", "jq=", "output=", "verbose",
+        ])
+    except getopt.GetoptError:
+        return True
+    if len(positional) != 2 or positional[0] != "api":
+        return True
+    methods = [value.lstrip("=").upper() for flag, value in options if flag in ("-X", "--method")]
+    fields = [value for flag, value in options if flag in ("-f", "-F", "--field", "--raw-field", "--input")]
+    if methods in (["GET"], ["HEAD"]) or not (methods or fields):
+        return False
+    return _targets_mr(positional[1], fields)
+
+
+def _targets_mr(endpoint: str, fields: list[str]) -> bool:
+    path, _, query = endpoint.partition("?")
+    # Variable IDs are unambiguous in a notes route. An unresolved resource is not.
+    notes = re.fullmatch(r"/?projects/[^/]+/(?:issues|merge_requests)/[^/]+/notes(?:/[^/]+)?/?", path)
+    if "$" in path and not notes:
+        return True
+    if re.search(r"/merge_requests(?:/[^/]+)?/?$", path):
+        return True
+    return any(item.partition("=")[0] == "target_branch" for item in fields + query.split("&"))
+
+
+def _check_mr(ctx, argv: list[str], base: str) -> None:
+    if argv[1:3] not in (["mr", "create"], ["merge-request", "create"]):
+        hookio.deny_tool("Create the MR inside the reviewed checkout without project overrides.")
+    branches = _mr_options(argv[3:])
+    if branches.get("target") != base or branches.get("source", ctx.branch) != ctx.branch:
+        hookio.deny_tool(f"Use the reviewed MR source {ctx.branch} and --target-branch {base}.")
+    ref = f"refs/remotes/origin/{ctx.branch}"
+    if gitctx._run(["rev-parse", "--verify", ref], ctx.worktree_root, check=False) != ctx.head:
+        hookio.deny_tool(f"Fetch and verify origin/{ctx.branch} matches the reviewed HEAD before creating the MR.")
+
+
+_MR_BRANCHES = {"-s": "source", "--source-branch": "source", "-b": "target", "--target-branch": "target"}
+_MR_VALUES = {"-t", "--title", "-d", "--description", "-l", "--label", "-a", "--assignee",
+              "-r", "--reviewer", "-m", "--milestone"}
+
+
+def _mr_options(args: list[str], *, update: bool = False) -> dict:
+    """Read each option with its value. Unknown options may publish another branch."""
+    branches = {}
+    words = iter(args)
+    for word in words:
+        if word in ("-y", "--yes", "--draft", "--ready", "--squash", "--remove-source-branch"):
+            continue
+        flag, sep, value = word.partition("=")
+        field = _MR_BRANCHES.get(flag)
+        if field and not update and field not in branches:
+            branches[field] = value if sep else next(words, "")
+        elif flag in _MR_VALUES:
+            if not sep:
+                next(words, None)
+        else:
+            hookio.deny_tool("Use separate MR flags and explicit text. Changing the target needs a new review.")
+    return branches
 
 
 _STAGED = {"--amend", "--signoff", "-s", "-S", "--gpg-sign", "-q", "--quiet"}
@@ -544,6 +676,11 @@ def _check(event: hookio.HookEvent, commands: list, roots: set[Path], linked: bo
 
 
 def _check_merge(event: hookio.HookEvent, argv: list[str]) -> None:
+    if event.tool_name.endswith(("__update_merge_request", "__gitlab_update_merge_request")):
+        if {"target_branch", "targetBranch"} & event.tool_input.keys() and workspace.corporate(event.cwd):
+            hookio.deny_tool("Changing the MR target needs a new review.")
+    if event.tool_name.endswith(("__create_merge_request", "__gitlab_create_merge_request")) and workspace.corporate(event.cwd):
+        hookio.deny_tool("Use glab mr create in the reviewed checkout to verify the source and target.")
     if _gitlab_merge(event.tool_name, argv) and _explicit_project(event, argv):
         hookio.deny_tool("Use glab mr merge with a local MR number inside the target checkout, "
                          "without an external project or host override.")
@@ -628,12 +765,30 @@ def _thread_update(event: hookio.HookEvent) -> bool:
     return event.tool_name == "goals__update_goal" and fields == {"status"}
 
 
+# Match credit lines in outgoing text. A technical reference to a tool is fine.
+_CREDIT = re.compile(
+    r"^(?:--[\w-]+=|-[mbdtf]=?)?(?:[\w-]+=)?[ \t]*"
+    r"(?:co-authored-by[ \t]*:[ \t]*\S|🤖[ \t]*generated (?:with|by)\b|"
+    r"generated (?:with|by) (?:\[[^\]\r\n]*\b)?(?:codex|claude code|chatgpt|copilot)\b)", re.I | re.M
+)
+
+
+def _has_credit(argv: list[str], fields: dict) -> bool:
+    if argv and shellcmd.program_name(argv[0]) not in {"git", "gh", "glab", "jira"}:
+        return False
+    values = argv[1:] if argv else hookio.input_strings(fields)
+    return any(_CREDIT.search(value) for value in values)
+
+
 def _corp_actions(event: hookio.HookEvent, commands: list) -> list:
     if _service_write(event.tool_name, _MESSENGER, _CHAT_READ) or any(_chat_command(argv) for argv, _ in commands):
         hookio.deny_tool("Corporate messengers are read-only. Keep any draft in this chat.")
     if _thread_update(event):
         return []
-    return [(argv, target) for argv, target in commands if not _local_read(argv)]
+    actions = [(argv, target) for argv, target in commands if not _local_read(argv)]
+    if any(_has_credit(argv, event.tool_input) for argv, _ in actions):
+        hookio.deny_tool("Remove co-author or assistant attribution from the proposed text before approval.")
+    return actions
 
 
 def guard(event: hookio.HookEvent, promotes) -> bool:
@@ -675,15 +830,26 @@ def _glab_action(args: list[str]) -> str:
             break
         if word in ("-R", "--repo", "--hostname", "-m", "--message", "--squash-message", "--sha"):
             next(words, None)
-        elif word in ("-h", "--help"):
+        elif word in ("-h", "--help") and _glab_help(args):
             return "view"
         elif not word.startswith("-") and len(commands) < 2:
             commands.append(word)
-    if commands in (["mr", "merge"], ["merge-request", "merge"]):
-        return "mr merge"
-    if len(commands) == 2 and commands[0] != "api":
-        return commands[1]
-    return "unknown"
+    return _glab_command(commands)
+
+
+def _glab_help(args: list[str]) -> bool:
+    # A message or a title can itself be "--help".
+    return all(not part.startswith("-") for part in args[:-1]) and args[-1] in ("-h", "--help")
+
+
+def _glab_command(commands: list[str]) -> str:
+    if commands[:1] == ["api"]:
+        return "api"
+    if len(commands) != 2:
+        return "unknown"
+    if commands[0] in ("mr", "merge-request") and commands[1] in ("merge", "create", "update"):
+        return "mr " + commands[1]
+    return commands[1]
 
 
 def _explicit_project(event: hookio.HookEvent, argv: list[str]) -> bool:

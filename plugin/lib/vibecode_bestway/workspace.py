@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -81,6 +83,43 @@ def corporate(cwd: str) -> bool:
     if common:
         return quick.profile(str(common)) == quick.CORP
     return quick.corp_folder(cwd)
+
+
+def _review_path(chat: str) -> Path:
+    return registry().parent / "reviews" / (hashlib.sha256(chat.encode()).hexdigest() + ".json")
+
+
+def select_review(ctx) -> None:
+    """Let a Codex reviewer launched from the containing workspace find this checkout."""
+    chat = os.environ.get(hookio.SESSION_ENV) or os.environ.get("CODEX_THREAD_ID")
+    tree = str(ctx.worktree_root)
+    if chat and corporate(tree) and active(tree):
+        store.write_json(_review_path(chat), {"tree": tree, "branch": ctx.branch, "head": ctx.head})
+
+
+def review_tree(event: hookio.HookEvent) -> str:
+    """Only follow this chat's explicit selection inside the same registered workspace."""
+    cwd = event.cwd or os.getcwd()
+    if not hookio.codex() or event.agent_type != "independent-reviewer":
+        return cwd
+    selection = store.read_json(_review_path(str(event.raw.get("session_id") or "")))
+    if not isinstance(selection, dict) or not selection.get("tree"):
+        return cwd
+    return _selected_checkout(cwd, selection)
+
+
+def _selected_checkout(cwd: str, selection: dict) -> str:
+    tree = selection["tree"]
+    common = hookio.common_dir_of(cwd)
+    if common and common != hookio.common_dir_of(tree):
+        return cwd
+    root = active(cwd)
+    if not root or root != active(tree) or not corporate(tree):
+        return cwd
+    ctx = hookio.repo(tree)
+    if selection.get("head") != ctx.head or selection.get("branch") != ctx.branch:
+        return cwd
+    return tree
 
 
 def status(cwd: str) -> str:

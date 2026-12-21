@@ -53,27 +53,26 @@ entry points. Verify fixes and valid cases together before re-review.
 After a clean review, any further edits, including tests, need a fresh delta review.
 Stop at the first clean verdict for the current diff with all required comparisons verified. Plans on request.
 
-Use Code Mode if available. Batch independent reads per decision, only as needed.
-If search pinpoints needed slices, fetch them in the same call.
+Use Code Mode if available. Batch independent reads per decision.
+If search finds needed slices, read in the same call.
 Reuse project scripts. Chain known steps (edit→test) in one call only on confirmed success.
-If an edit finishes without status (including `{}`), verify by targeted read in the same call
-if possible. Before dependent checks, require a successful read of each changed path.
+If an edit finishes without status (even `{}`), verify by targeted read in the same call if possible.
+Before dependent checks require a successful read of each changed path.
 Match the exact expected edits in place or require confirmed deletion. Length alone proves nothing.
-Scripts must branch on that proof. Stop on mismatch, incomplete or pending reads, or missing
-exit codes from commands. Verify separately if needed. Never guess success.
-Stop the chain on failure, pending result, uncertainty, cancellation or separate approval.
-Continue independent work. Wait at dependencies.
+Scripts must branch on that proof. Stop on failure, mismatch, incomplete or pending
+results, missing exit codes, uncertainty, cancellation or separate approval.
+Never guess success. Verify separately if needed. Continue independent work. Wait at dependencies.
 On new input during a wait, reassess scope and dependencies. Start permitted independent work
 before waiting again. Resume pending jobs by ID unless cancelled.
 Keep combined output brief. Keep each call's status, errors and pending IDs.
 Inspect originals on gaps, truncation, disputes or stale data.
 Reuse verified findings across roles for matching scope and revision.
 Recheck only gaps, changes, stale or disputed evidence. Keep independent review and required reruns.
-Do targeted lookups locally. Before scanning, give Explore a reference, question, scope and
-limits for independent bulk reads, including long documents and chats even outside Git.
-Leave the full read to the assigned reader. While waiting, work only on independent tasks.
-Check source version and extent. Inspect only gaps, changes, disputed passages or required
-firsthand evidence. If the reader fails, recover uncovered ranges or report them.
+Do targeted lookups locally. Before scanning, give Explore the source, question, scope and
+limits for bulk reads, including long documents and chats outside Git.
+Leave the full read to the assigned reader. While waiting, do only independent work.
+Check version and extent. Inspect only gaps, changes, disputed text or required evidence firsthand.
+If the reader fails, cover or report gaps.
 For chat updates, reuse the same reader if available. Send only new ranges when prior
 coverage is verified and earlier text is unchanged. Start fresh for independent reviews.
 For requirements, request full coverage. Check cited ranges against the source length.

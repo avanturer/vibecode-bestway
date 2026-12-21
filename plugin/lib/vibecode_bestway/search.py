@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import redact
+from . import hookio, redact
 
 # The harness's own search, which this plugin routes. Its page fetch asks the founder per host,
 # and a process start on every one of them is a cost no other read here pays.
@@ -48,7 +48,7 @@ def secrets_in(tool_input: dict[str, Any]) -> list[str]:
     """The credential detectors that fire on what this call would send. Empty when none do.
     A `gitleaks:allow` mark lets nothing through: it is a writer's word about a commit, and the
     engine that reads the query never heard it (decision 0142)."""
-    return redact.find("\n".join(_strings(tool_input)), honour_mark=False)
+    return redact.find("\n".join(hookio.input_strings(tool_input)), honour_mark=False)
 
 
 def refusal(tool: str, found: list[str]) -> str:
@@ -57,19 +57,3 @@ def refusal(tool: str, found: list[str]) -> str:
             f"({', '.join(found)}) to a search engine outside this machine. Send the question "
             "without it: name the error, the library and the version, never a key, a token, a "
             "password or a connection string.")
-
-
-def _strings(value: Any) -> list[str]:
-    """Every string in a tool's input, however deep, in order. A stack, not recursion: a query
-    nested 3,000 deep raised RecursionError in the gate (#437)."""
-    out: list[str] = []
-    stack = [value]
-    while stack:
-        item = stack.pop()
-        if isinstance(item, str):
-            out.append(item)
-        elif isinstance(item, dict):
-            stack.extend(reversed(list(item.values())))
-        elif isinstance(item, (list, tuple)):
-            stack.extend(reversed(item))
-    return out

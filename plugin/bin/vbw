@@ -576,23 +576,32 @@ def cmd_codex(action: str, origin: str) -> int:
     return 0 if done["ok"] else 1
 
 
-def cmd_diff_id(ctx) -> int:
+def cmd_diff_id(ctx, base: str, check: bool) -> int:
     """The id of this tree's diff, read as the merge gate reads it (`mergecheck.patch_of` at HEAD
     against what its pull request merges into): the id a reviewer's `VERDICT: <n> blocking on
     <id>` names. A reviewer named a commit sha, the gate refused its verdict, and no command
     printed the id (card 0137). Run in another tree than the one a reviewer was started in, it
     records that tree's diff, so a verdict naming the id counts for that tree's branch (card 0168)."""
-    from vibecode_bestway import mergecheck
+    from vibecode_bestway import mergecheck, workspace
 
-    patch, reason = mergecheck.patch_result(ctx, mergecheck._record_here(ctx), "HEAD")
+    record = mergecheck._record_here(ctx, base)
+    patch, reason = mergecheck.patch_result(ctx, record, ctx.head)
     if not patch:
         print(reason, file=sys.stderr)
         return 1
-    # The id it prints is one a verdict may name, in whichever tree it was run (card 0168).
-    if not mergecheck.note_the_diff(ctx, patch):
+    if record.get("base_sha"):
+        print(mergecheck.comparison_line(ctx, record, patch), file=sys.stderr)
+    if check:
+        problem = mergecheck.review_problem(ctx, record, patch)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
+    elif not mergecheck.note_the_diff(ctx, patch, record=record):
         print("Could not register the diff. Check the branch and write access to the shared Git "
               "directory, then rerun vbw diff-id in the review tree.", file=sys.stderr)
         return 1
+    if base and not check:
+        workspace.select_review(ctx)
     print(patch[:8])
     return 0
 
@@ -1132,7 +1141,7 @@ def _in_the_repository(args, ctx) -> int:
     if args.command == "take":
         return cmd_take(ctx, args.branch)
     if args.command == "diff-id":
-        return cmd_diff_id(ctx)
+        return cmd_diff_id(ctx, args.base, args.check)
     if args.command == "diff-since":
         return cmd_diff_since(ctx, args.head, args.trunk)
     if args.command == "rules":
@@ -1218,6 +1227,17 @@ def _profile_parsers(sub: argparse._SubParsersAction) -> None:
     project.add_argument("--replace", metavar="REVISION", help="replace that revision from UTF-8 stdin")
 
 
+def _review_commands(sub) -> None:
+    diff = sub.add_parser("diff-id", help="the id of this tree's diff that a reviewer's verdict names")
+    diff.add_argument("--base", default="", help="select the target branch on origin for this branch")
+    diff.add_argument("--check", action="store_true", help="require a clean verdict on the selected comparison")
+    since = sub.add_parser(
+        "diff-since", help="what changed since the commit an earlier review read, in the pull "
+                           "request's own files: the command a delta reviewer's brief names")
+    since.add_argument("head", help="the commit the earlier review read")
+    since.add_argument("--trunk", required=True, help="the trunk's commit the pull request is measured from")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="vbw", description="vibecode-bestway control plane")
     # The version the founder is actually running, from the one place that holds it.
@@ -1286,13 +1306,7 @@ def main() -> int:
     moved.add_argument("--force", action="store_true", help="move while a chat of this plugin is running")
     moved.add_argument("--source", default="", help="the new marketplace's source (default: the old one's, "
                                                     "its repository renamed)")
-    sub.add_parser(
-        "diff-id", help="the id of this tree's diff that a reviewer's verdict names, not a commit sha")
-    since = sub.add_parser(
-        "diff-since", help="what changed since the commit an earlier review read, in the pull "
-                           "request's own files: the command a delta reviewer's brief names")
-    since.add_argument("head", help="the commit the earlier review read")
-    since.add_argument("--trunk", required=True, help="the trunk's commit the pull request is measured from")
+    _review_commands(sub)
     sub.add_parser(
         "carry", help="move the records the main checkout holds and no commit has into this "
                       "worktree, staged for its next commit")

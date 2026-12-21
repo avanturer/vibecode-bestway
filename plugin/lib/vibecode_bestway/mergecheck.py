@@ -272,7 +272,9 @@ def patch_of(ctx: GitContext, record: dict[str, Any], head: str) -> str:
 
 def patch_result(ctx: GitContext, record: dict[str, Any], head: str) -> tuple[str, str]:
     """The review id or the reason this comparison produced none."""
-    trunk = _trunk(ctx, record, str(record.get("base") or "main"))
+    if record.get("error"):
+        return "", record["error"]
+    trunk = record.get("base_sha") or _trunk(ctx, record, str(record.get("base") or "main"))
     if not trunk:
         return "", "Review base unavailable. Verify the target branch and its local ref before reviewing."
     if not head:
@@ -606,6 +608,8 @@ def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str,
     row, trunk = _newest_review(ctx, record, branch) if branch and patch else ({}, "")
     if not row or row.get("patch") == patch:
         return None
+    if record.get("base_sha") and not _same_base(record, row):
+        return None
     then = str(row["head"])
     before = _numstat(ctx, [f"{trunk}...{then}"])
     files = sorted(set(before) | set(_numstat(ctx, [f"{trunk}...{head}"])))
@@ -634,6 +638,11 @@ def _findings_lost(row: dict[str, Any]) -> str:
     if row.get(FINDINGS_CUT):
         return f"its findings were cut at {FINDINGS_CHARS:,} characters"
     return ""
+
+
+def _same_base(record: dict, row: dict) -> bool:
+    prior = row.get("comparison", {})
+    return prior.get("base") == record["base"] and prior.get("base_sha") == record["base_sha"]
 
 
 def _newest_review(ctx: GitContext, record: dict[str, Any], branch: str) -> tuple[dict[str, Any], str]:
@@ -762,15 +771,17 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
         return ""
     # At the tree's own HEAD, which is what the agent reads; the pushed copy may be behind it.
     record = _record_here(ctx)
-    patch = patch_of(ctx, record, "HEAD")
+    patch = patch_of(ctx, record, ctx.head)
     if not patch:
-        return ""
-    if not note_the_diff(ctx, patch, agent_id):
+        return record.get("error", "")
+    if not note_the_diff(ctx, patch, agent_id, record):
         return ("Could not register this reviewer. Report the blocker without a verdict. "
                 "After restoring access, verify `vbw diff-id` and start a fresh reviewer.")
     since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
     brief = "\n\n".join(filter(None, (_named_line(patch, str(ctx.worktree_root)), _review_brief(
         since, _hand_over_findings(ctx, ctx.branch, since)))))
+    if record.get("base_sha"):
+        brief = comparison_line(ctx, record, patch) + "\n" + brief
     tests = _tests_line(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
     brief = "\n\n".join(filter(None, (brief, tests)))
     decided = _decisions_on(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
@@ -778,7 +789,7 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     return brief
 
 
-def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "") -> bool:
+def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "", record=None) -> bool:
     """Record `patch`, the diff at this tree's HEAD, as one a verdict may name: under its id in
     the reviews of this tree's branch, with the head and, where `agent_id` is given, the
     reviewer started on it. The one writer of `STARTED`: a reviewer's start (`note_a_review`)
@@ -791,22 +802,34 @@ def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "") -> bool:
         with store.guarded_json(_reviews_file(ctx, ctx.branch), default={}) as box:
             held = box[0] if isinstance(box[0], dict) else {}
             started = _kept(held, STARTED)
-            agents = [a for a in (started.pop(patch, {}).get("agents") or []) if a != agent_id]
-            began = {"branch": ctx.branch, "head": ctx.head,
-                     "agents": (agents + [agent_id] if agent_id else agents)[-REVIEWS_KEPT:]}
+            scope = _comparison(ctx, record or {})
+            if scope:
+                held["target"] = scope["base"]
+            began = _start_row(ctx, started.pop(patch, {}), scope, agent_id)
             box[0] = {**held, "branch": ctx.branch, "at": time.time(),
                       STARTED: _last({**started, patch: began})}
     except (store.LockTimeout, OSError):
-        return _registered(ctx, patch, agent_id)
+        return _registered(ctx, patch, agent_id, record)
     return True
 
 
-def _registered(ctx: GitContext, patch: str, agent_id: str) -> bool:
+def _start_row(ctx: GitContext, previous: dict, scope: dict, agent_id: str) -> dict:
+    agents = previous.get("agents", []) if previous.get("comparison", {}) == scope else []
+    if agent_id:
+        agents = [a for a in agents if a != agent_id] + [agent_id]
+    row = {"branch": ctx.branch, "head": ctx.head, "agents": agents[-REVIEWS_KEPT:]}
+    if scope:
+        row["comparison"] = scope
+    return row
+
+
+def _registered(ctx: GitContext, patch: str, agent_id: str, record=None) -> bool:
     """A read-only reviewer may already have the exact registration made at startup."""
     data = store.read_json(_reviews_file(ctx, ctx.branch))
     row = _kept(data, STARTED).get(patch, {}) if isinstance(data, dict) else {}
     agents = row.get("agents")
     return (row.get("branch") == ctx.branch and row.get("head") == ctx.head
+            and row.get("comparison", {}) == _comparison(ctx, record or {})
             and isinstance(agents, list) and (not agent_id or agent_id in agents))
 
 
@@ -879,15 +902,67 @@ def _decisions_on(ctx: GitContext, record: dict[str, Any], room: int) -> str:
     return ""
 
 
-def _record_here(ctx: GitContext) -> dict[str, Any]:
-    """The open pull request of the branch this tree has checked out, or one into the trunk as
-    a pull request of it would be: what its diff is measured against."""
+def _review_data(ctx: GitContext) -> dict:
+    data = store.read_json(_reviews_file(ctx, ctx.branch))
+    return data if isinstance(data, dict) and data.get("branch") == ctx.branch else {}
+
+
+def _record_here(ctx: GitContext, base: str = "") -> dict[str, Any]:
+    """A selected target must agree with the known merge request, even for an identical patch."""
     from . import pullrequest
     from .gitctx import trunk
 
-    return next((row for row in pullrequest.outstanding(ctx)
-                 if pullrequest.local_branch(row) == ctx.branch),
-                {"branch": ctx.branch, "base": trunk(ctx).name or "main"})
+    opened = next((row for row in pullrequest.outstanding(ctx)
+                   if pullrequest.local_branch(row) == ctx.branch), {})
+    target = base or _review_data(ctx).get("target")
+    if not target:
+        return opened or {"branch": ctx.branch, "base": trunk(ctx).name or "main"}
+    actual = opened.get("into") or opened.get("base")
+    if actual and target != actual:
+        return {"error": f"Review base {target} differs from the open request target {actual}."}
+    return _target_record(ctx, target, opened)
+
+
+def _target_record(ctx: GitContext, target: str, opened: dict) -> dict:
+    if target in ("HEAD", ctx.branch):
+        return {"error": "Select the actual review base, distinct from HEAD and the source branch."}
+    if not isinstance(target, str) or _git(ctx, ["check-ref-format", f"refs/heads/{target}"]) is None:
+        return {"error": "Invalid review base. Use the branch name without a remote prefix."}
+    sha = _git(ctx, ["rev-parse", "--verify", f"refs/remotes/origin/{target}^{{commit}}"])
+    if not sha:
+        return {"error": f"Review base origin/{target} unavailable. Fetch the target branch first."}
+    return {**opened, "branch": ctx.branch, "base": target, "base_sha": sha.strip()}
+
+
+def _comparison(ctx: GitContext, record: dict) -> dict:
+    if not record.get("base_sha"):
+        return {}
+    return {"branch": ctx.branch, "base": record["base"], "base_sha": record["base_sha"], "head": ctx.head}
+
+
+def comparison_line(ctx: GitContext, record: dict, patch: str) -> str:
+    return (f"{ctx.worktree_root} | origin/{record['base']} {record['base_sha']} | "
+            f"HEAD {ctx.head} | patch {patch}")
+
+
+def review_problem(ctx: GitContext, record: dict, patch: str) -> str:
+    """Check the latest independent verdict against the exact selected comparison."""
+    data = _review_data(ctx)
+    if not data.get("target"):
+        return "Select the review base with vbw diff-id --base BRANCH."
+    if data["target"] != record.get("base"):
+        return f"Review base differs from the selected target {data['target']}."
+    verdicts = [row for row in _kept(data, VERDICTS).values() if row.get("comparison")]
+    if not verdicts:
+        return "No independent verdict recorded. Start a reviewer in the selected checkout."
+    latest = max(verdicts, key=lambda row: row["at"])
+    if latest["head"] != ctx.head:
+        return "HEAD changed since review. Review the current commit."
+    if latest["comparison"] != _comparison(ctx, record) or latest["patch"] != patch:
+        return "Review base or diff changed. Review the current comparison."
+    if latest["blocking"]:
+        return "The independent verdict has blocking findings."
+    return ""
 
 
 def _named(ctx: GitContext, branch: str) -> set[str]:
@@ -943,11 +1018,13 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) 
     blocking, named = _verdict_line(reply)
     if blocking is None or not named or not agent_id:
         return False
-    branch, patch, began = _diff_named(ctx, named)
+    branch, patch, began = _diff_named(ctx, named, agent_id)
     if not patch:
         return False
     row: dict[str, Any] = {"agent": agent_id, "patch": patch, "head": str(began.get("head") or ""),
                            "blocking": blocking, "at": at or time.time(), NAMED: named}
+    if began.get("comparison"):
+        row["comparison"] = began["comparison"]
     findings = _findings_in(reply)
     row["findings"] = findings[:FINDINGS_CHARS]
     if len(findings) > FINDINGS_CHARS:
@@ -979,27 +1056,31 @@ def _findings_in(reply: str) -> str:
     return redact.scrub("\n".join(kept).strip())
 
 
-def _diff_named(ctx: GitContext, named: str) -> tuple[str, str, dict[str, Any]]:
+def _diff_named(ctx: GitContext, named: str, agent_id: str) -> tuple[str, str, dict[str, Any]]:
     """The branch and whole id of the diff whose first characters a verdict named, and what its
     start recorded (the head); ("", "", {}) where no reviewer's brief handed it out."""
+    matches = []
+    for patch, began in _starts(ctx):
+        if patch.startswith(named) and began.get("branch"):
+            if began.get("comparison") and agent_id not in began.get("agents", []):
+                continue
+            matches.append((str(began["branch"]), patch, began))
+    own = [entry for entry in matches if agent_id in entry[2].get("agents", [])]
+    candidates = own or matches
+    return candidates[0] if len(candidates) == 1 else ("", "", {})
+
+
+def _starts(ctx: GitContext):
     folder = store.tier_b(ctx, REVIEWS_DIR)
     for path in sorted(folder.glob("*.json")) if hostos.is_dir(folder) else []:
-        held = store.read_json(path, default={})
-        for patch, began in _kept(held, STARTED).items() if isinstance(held, dict) else []:
-            if patch.startswith(named) and began.get("branch"):
-                return str(began["branch"]), patch, began
-    return "", "", {}
+        held = store.read_json(path)
+        if isinstance(held, dict):
+            yield from _kept(held, STARTED).items()
 
 
 def _reviewers(ctx: GitContext) -> frozenset[str]:
     """The ids of every `independent-reviewer` a brief here was handed to."""
-    folder = store.tier_b(ctx, REVIEWS_DIR)
-    found: set[str] = set()
-    for path in sorted(folder.glob("*.json")) if hostos.is_dir(folder) else []:
-        held = store.read_json(path, default={})
-        for began in _kept(held, STARTED).values() if isinstance(held, dict) else []:
-            found.update(str(agent) for agent in began.get("agents") or [])
-    return frozenset(found)
+    return frozenset(str(agent) for _, row in _starts(ctx) for agent in row.get("agents") or [])
 
 
 def hear_the_reviews(ctx: GitContext, transcript_path: str) -> int:

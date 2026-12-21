@@ -426,6 +426,21 @@ def _heard(raw: dict[str, Any]) -> HookEvent:
     return HookEvent(_as_claude_sends_it(raw))
 
 
+def input_strings(value: Any) -> list[str]:
+    """Collect tool input strings in order without recursing on deeply nested fields."""
+    out: list[str] = []
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            out.append(item)
+        elif isinstance(item, dict):
+            stack.extend(reversed(list(item.values())))
+        elif isinstance(item, (list, tuple)):
+            stack.extend(reversed(item))
+    return out
+
+
 def fence(body: str, limit: int = MAX_ADDITIONAL_CONTEXT_CHARS) -> str:
     """Wrap untrusted text so it cannot escape into the instruction stream.
 
