@@ -202,12 +202,14 @@ class TestCheckSummary(PushCheckCase):
                 result = self.summary(
                     "print('1 failed: ' + 'x' * 600 + ' ERROR: sensor offline')\n"
                     "print('Test result: failed ' + 'x' * 600 + ' 25 failed')\n"
+                    "print('Test result: ok ' + 'x' * 600 + ' 25 passed')\n"
                     "print('cleanup\\n' * 10)\n"
                     f"raise SystemExit({code})\n"
                 )
                 output = result.stdout + result.stderr
                 self.assertEqual(code, result.returncode, output[:500])
-                for marker in ("1 failed", "ERROR: sensor offline", "Test result: failed", "25 failed"):
+                for marker in ("1 failed", "ERROR: sensor offline", "Test result: failed", "25 failed",
+                               "Test result: ok", "25 passed"):
                     self.assertIn(marker, output)
 
     def test_empty_test_runs_and_unittest_failures_survive_the_cleanup(self):
