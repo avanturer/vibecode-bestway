@@ -25,8 +25,9 @@ import re
 import shutil
 import stat
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import TextIO
 
 from . import formerly, hostos
 from .gitctx import GitContext
@@ -745,6 +746,50 @@ def _check_log():
                                        suffix=".log", delete=False)
 
 
+_EXCERPT_WIDTH = 240
+_COUNT = re.compile(r"\b(?:\d+ (?:passed|failed|errors?|tests?|skipped)|tests?(?: run)?:|test result:)", re.I)
+_ZERO_FAILURES = re.compile(r"\b(?:0 (?:failed|errors?|failures?)|(?:errors|failures)[:=] *0)\b", re.I)
+_PROBLEM = re.compile(r"\b(?:errors?|fail(?:ed|ures?)?|panic|fatal|no tests? ran|"
+                      r"0 (?:tests?|items|passing|passed))\b|Error:", re.I)
+
+
+def _log_windows(log: TextIO) -> Iterator[tuple[str, int, int]]:
+    """Scan each position once, with context on both sides of a block boundary.
+
+    A test can emit megabytes without a newline. Keep one excerpt on either side
+    so a split marker, its count and surrounding words are seen together.
+    """
+    window = ""
+    start = 0
+    while True:
+        chunk = log.readline(4096)
+        final = not chunk or chunk.endswith("\n")
+        # Leave a partial colour sequence in the overlap until the next read.
+        window = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x1a\x1c-\x1f\x7f]", "", window + chunk.replace("\t", " "))
+        end = len(window) if final else len(window) - _EXCERPT_WIDTH
+        if end > start:
+            yield window.replace("\x1b", " "), start, end
+        if not chunk:
+            break
+        if final:
+            window, start = "", 0
+        elif end > start:
+            keep = max(0, end - _EXCERPT_WIDTH)
+            window, start = window[keep:], end - keep
+
+
+def _log_clip(line: str, position: int | None = None) -> str:
+    """Quote the marker itself, even if the rest of the line does not fit."""
+    if len(line) <= _EXCERPT_WIDTH:
+        return line.strip()
+    if position is None:
+        return line[:150] + " ... " + line[-80:]
+    width = _EXCERPT_WIDTH - 8  # room for both ellipses
+    left = min(max(0, position - 80), len(line) - width)
+    right = left + width
+    return ("... " if left else "") + line[left:right].strip() + (" ..." if right < len(line) else "")
+
+
 def _check_excerpt(path: Path, code: int) -> tuple[str, list[str]]:
     """Quote what the tool reported. Only its exit status decides the run."""
     from collections import deque
@@ -754,25 +799,20 @@ def _check_excerpt(path: Path, code: int) -> tuple[str, list[str]]:
     reasons: dict[str, None] = {}
     note = "Test counts unknown"
     with path.open(encoding="utf-8", errors="replace") as log:
-        while chunk := log.readline(4096):
-            line = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x1f\x7f]", "", chunk).strip()
-            if not line:
+        for line, start, end in _log_windows(log):
+            if not line[start:end].strip():
                 continue
-            if len(line) > 240:
-                line = line[:150] + " ... " + line[-80:]
-            tail.append(line)
-            if re.search(r"\b(?:\d+ (?:passed|failed|errors?|tests?|skipped)|tests?(?: run)?:|"
-                         r"test result:)", line, re.I):
-                counts.append(line)
+            tail.append(_log_clip(line))
+            count = _COUNT.search(line, start)
+            if count and count.start() < end:
+                counts.append(_log_clip(line, count.start()))
                 note = "Reported counts only"
-            # A green shard's "0 failed" must never crowd out the reason another failed.
-            diagnostic = re.sub(r"\b(?:0 (?:failed|errors?|failures?)|(?:errors|failures)[:=] *0)\b",
-                                "", line, flags=re.I)
-            if len(reasons) < 5 and re.search(
-                r"\b(?:errors?|fail(?:ed|ures?)?|panic|fatal|no tests? ran|"
-                r"0 (?:tests?|items|passing|passed))\b|Error:", diagnostic, re.I
-            ):
-                reasons[line] = None
+            # Mask benign counts without shifting the position of a later error.
+            if len(reasons) < 5:
+                diagnostic = _ZERO_FAILURES.sub(lambda m: " " * len(m[0]), line)
+                problem = _PROBLEM.search(diagnostic, start)
+                if problem and problem.start() < end:
+                    reasons[_log_clip(line, problem.start())] = None
     if reasons:
         note = "Possible failure or empty run in output. Review the log"
     lines = dict.fromkeys([*reasons, *counts, *(tail if code else list(tail)[-1:])])

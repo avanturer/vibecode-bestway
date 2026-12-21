@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.9.4
+
+- `vbw-ci run --summary` could hide failures in the middle of long lines or
+  split a passing count into a false warning. It now checks the stream before
+  shortening excerpts. The full log and command exit status are unchanged.
+- Codex now asks for fields or ranges at the source to reduce truncation.
+  In corp, prefer approved structured reads when they suffice. The lead
+  manages JupyterHub sessions and can delegate permitted local reading.
+
 ## v4.9.3
 
 - Select the team's branch with `vbw diff-id --base BRANCH` before review.

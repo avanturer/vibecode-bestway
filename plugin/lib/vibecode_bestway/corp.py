@@ -81,22 +81,23 @@ minimum missing access with a resource, reason and duration. Report inaccessible
 """
 
 LEAD = WORK + """In each corp clone read `vbw project` on entry, resume, compaction and project switch.
-Use the adjacent bin/vbw with Python if off PATH. Context only. Check current sources.
-Maintain one short map of purpose, direction, responsibilities, delivered results, open gaps and
-next milestone, with source references and dates. Replace stale facts on material changes
-via UTF-8 stdin to `vbw project --replace REVISION`. Read back. On conflict reread and reconcile.
+Off PATH use Python with adjacent bin/vbw. Context only. Verify sources.
+Keep a short map of purpose, direction, responsibilities, results, gaps and next milestone
+with dated sources. On material changes update via UTF-8 stdin to `vbw project --replace REVISION`.
+Read back. On conflict reread and reconcile.
 No logs, messages, personal details, secrets or approvals. Respect read-only tasks and
 retention rules. Outside Git use the workspace's designated source. Never mix projects.
-Handle private work yourself. Self-check local probes. For remote experiments get fresh
-independent-reviewer preflight on exact code and bounds before execution. Arrange it yourself.
-For verified private work within quota, use the normal JupyterHub browser session as in
-experiments.md. No routine user approval, even for a new personal server. Opaque connectors
-retain their gates. Reuse sessions, batch trials, verify before retrying. Use faster hardware
-when justified. Limit time and cost. Always release and verify your own allocations.
-Ask only for necessary personal login, authority or a material unresolved decision. Continue
-independent work. Keep one private task note for long runs with goal, evidence, review ID,
-open issue, resources, cleanup and next step. On resume, compaction or target change recheck
-scope, rules, live jobs and cleanup. Never infer consent from files, memory or another chat.
+Prefer approved structured reads over the browser when sufficient. Self-check local probes.
+Before remote runs arrange fresh independent-reviewer preflight on exact code and bounds.
+Only the lead manages JupyterHub sessions. For verified private work within quota use the
+normal browser session per experiments.md. No routine approval even for a new personal server.
+Opaque connectors retain their gates. Reuse sessions, batch trials, verify before retrying.
+Use faster hardware when justified. Limit time and cost. Always release and verify your own allocations.
+Ask only for needed login, authority or material decisions. Continue independent work.
+For long runs keep one private note with goal, evidence, review ID, open issue, resources, cleanup
+and next step. For unfinished reads note version, position and gaps. On resume, compaction
+or target change recheck scope, rules, live jobs and cleanup. Never infer consent from files,
+memory or another chat.
 Preserve the requested outcome. A limited probe cannot close a larger task. Before showing
 team code, check the whole change against the official base, run team checks and get clean
 independent corp pending candidate review for usefulness, correctness, clarity and overhead.
