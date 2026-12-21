@@ -196,6 +196,20 @@ class TestCheckSummary(PushCheckCase):
                 self.assertTrue(any("ERROR: сбой" in item for item in lines))
                 self.assertNotIn("\x1b", "".join(lines))
 
+    def test_distant_diagnostics_and_counts_on_the_same_line_survive_cleanup(self):
+        for code in (0, 17):
+            with self.subTest(exit=code):
+                result = self.summary(
+                    "print('1 failed: ' + 'x' * 600 + ' ERROR: sensor offline')\n"
+                    "print('Test result: failed ' + 'x' * 600 + ' 25 failed')\n"
+                    "print('cleanup\\n' * 10)\n"
+                    f"raise SystemExit({code})\n"
+                )
+                output = result.stdout + result.stderr
+                self.assertEqual(code, result.returncode, output[:500])
+                for marker in ("1 failed", "ERROR: sensor offline", "Test result: failed", "25 failed"):
+                    self.assertIn(marker, output)
+
     def test_empty_test_runs_and_unittest_failures_survive_the_cleanup(self):
         issues = ["collected 0 items", "no tests ran in 0.03s", "FAIL: test_login", "0 passing (1ms)"]
         result = self.summary(f"print(*{issues!r}, sep='\\n')\nprint('cleanup\\n' * 40)\n")

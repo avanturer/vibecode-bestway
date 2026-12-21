@@ -767,7 +767,7 @@ def _log_windows(log: TextIO) -> Iterator[tuple[str, int, int]]:
         # Leave a partial colour sequence in the overlap until the next read.
         window = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x1a\x1c-\x1f\x7f]", "", window + chunk.replace("\t", " "))
         end = len(window) if final else len(window) - _EXCERPT_WIDTH
-        if end > start:
+        if end > start and window[start:end].strip():
             yield window.replace("\x1b", " "), start, end
         if not chunk:
             break
@@ -778,16 +778,25 @@ def _log_windows(log: TextIO) -> Iterator[tuple[str, int, int]]:
             window, start = window[keep:], end - keep
 
 
-def _log_clip(line: str, position: int | None = None) -> str:
-    """Quote the marker itself, even if the rest of the line does not fit."""
-    if len(line) <= _EXCERPT_WIDTH:
-        return line.strip()
-    if position is None:
-        return line[:150] + " ... " + line[-80:]
+def _matching_clips(pattern: re.Pattern[str], line: str, start: int, end: int) -> Iterator[str]:
+    """Quote each distinct region containing markers, including distant ones on one line."""
+    source = line
+    if pattern is _PROBLEM:
+        # Mask benign counts without shifting the position of a later error.
+        source = _ZERO_FAILURES.sub(lambda m: " " * len(m[0]), line)
     width = _EXCERPT_WIDTH - 8  # room for both ellipses
-    left = min(max(0, position - 80), len(line) - width)
-    right = left + width
-    return ("... " if left else "") + line[left:right].strip() + (" ..." if right < len(line) else "")
+    right = 0
+    for match in pattern.finditer(source, start):
+        if match.start() >= end:
+            break
+        if len(line) <= _EXCERPT_WIDTH:
+            yield line.strip()
+            return
+        if match.end() + 40 <= right or right == len(line):
+            continue  # The previous quote already shows the marker and its context.
+        left = min(max(0, match.start() - 80), len(line) - width)
+        right = left + width
+        yield ("... " if left else "") + line[left:right].strip() + (" ..." if right < len(line) else "")
 
 
 def _check_excerpt(path: Path, code: int) -> tuple[str, list[str]]:
@@ -797,22 +806,16 @@ def _check_excerpt(path: Path, code: int) -> tuple[str, list[str]]:
     counts: deque[str] = deque(maxlen=3)
     tail: deque[str] = deque(maxlen=4)
     reasons: dict[str, None] = {}
-    note = "Test counts unknown"
     with path.open(encoding="utf-8", errors="replace") as log:
         for line, start, end in _log_windows(log):
-            if not line[start:end].strip():
-                continue
-            tail.append(_log_clip(line))
-            count = _COUNT.search(line, start)
-            if count and count.start() < end:
-                counts.append(_log_clip(line, count.start()))
-                note = "Reported counts only"
-            # Mask benign counts without shifting the position of a later error.
+            tail.append(line.strip() if len(line) <= _EXCERPT_WIDTH else line[:150] + " ... " + line[-80:])
+            counts.extend(_matching_clips(_COUNT, line, start, end))
             if len(reasons) < 5:
-                diagnostic = _ZERO_FAILURES.sub(lambda m: " " * len(m[0]), line)
-                problem = _PROBLEM.search(diagnostic, start)
-                if problem and problem.start() < end:
-                    reasons[_log_clip(line, problem.start())] = None
+                for clip in _matching_clips(_PROBLEM, line, start, end):
+                    reasons[clip] = None
+                    if len(reasons) == 5:
+                        break
+    note = "Reported counts only" if counts else "Test counts unknown"
     if reasons:
         note = "Possible failure or empty run in output. Review the log"
     lines = dict.fromkeys([*reasons, *counts, *(tail if code else list(tail)[-1:])])
