@@ -427,16 +427,17 @@ STYLE = Path(__file__).resolve().parent.parent / "output-styles" / "orchestrator
 # What the style names that Codex spells otherwise: its agent roles, its agent tools, how a tree is
 # entered, no language setting. Constant: it is said outside the fence.
 CODEX_ADDENDUM = (
-    "Use spawn_agent fork_turns=none, agent_type planner/implementer/independent-reviewer/web-researcher/explorer. "
-    "Use send_message if active, followup_task if idle, legacy send_input. Set workdir to the tree. "
-    "Symbols first, then slices. Use explorer for bulk local reads. "
-    "Batch independent reads in Code Mode (exec, Promise.all). Filter large results before text(). "
+    "spawn_agent fork_turns=none, agent_type planner/implementer/independent-reviewer/web-researcher/explorer. "
+    "send_message (active), followup_task (idle), legacy send_input. Use tree workdir. "
+    "Symbols first. Use explorer for bulk local reads. "
+    "Batch independent reads in Code Mode (exec, Promise.all). Select fields or ranges at source. "
+    "Filter large results before text(). "
     "Keep full diff coverage, errors, statuses, verdicts and pending IDs. "
-    "Reuse in-context rules or docs only for matching role, worktree, path, scope and verified content. "
+    "Reuse in-context rules/docs only for matching role, worktree, path, scope and verified content. "
     "Reread if unsure, incomplete or required. "
     "Long finite wait_agent/yield_time_ms until due. Avoid 1 ms yields and one-second polls. "
     "Yield early only for independent work or a due check. Finish pending edits before dependent reads or checks. "
-    "Resume wait by cell_id, write_stdin by session_id. Honor cancellation. Use the founder's language."
+    "Resume wait(cell_id), write_stdin(session_id). Honor cancellation. Use the founder's language."
 )
 
 

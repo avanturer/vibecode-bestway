@@ -151,6 +151,67 @@ class TestCheckSummary(PushCheckCase):
                 self.assertIn("ERROR: migration validation", output)
                 self.assertIn("1 failed", output)
 
+    def test_long_lines_retain_the_diagnostic_and_counts_before_cleanup(self):
+        for code in (0, 17):
+            with self.subTest(exit=code):
+                result = self.summary(
+                    "print('x' * 250 + ' ERROR: sensor offline ' + 'x' * 250)\n"
+                    "print('x' * 4093 + ' FAIL: boundary ' + 'x' * 300)\n"
+                    "print('x' * 2000000 + ' 2 failed ' + 'x' * 300)\n"
+                    "print('42 passed')\nprint('cleanup\\n' * 8)\n"
+                    f"raise SystemExit({code})\n"
+                )
+                output = result.stdout + result.stderr
+                self.assertEqual(code, result.returncode, output[:500])
+                self.assertLess(len(output), 3000)
+                for marker in ("ERROR: sensor offline", "FAIL: boundary", "2 failed", "42 passed"):
+                    self.assertIn(marker, output)
+                self.assertIn("Possible failure", output)
+
+    def test_block_edges_do_not_create_failures_or_hide_zero_tests(self):
+        from vibecode_bestway.ci import _check_excerpt
+
+        path = self.tmp / "split.log"
+        for marker in ("0 failed", "Errors: 0", "errorless", "0 tests ran", "ERROR: sensor"):
+            for cut in range(1, len(marker)):
+                with self.subTest(marker=marker, cut=cut):
+                    line = "x" * (4095 - cut) + " " + marker + " " + "x" * 300
+                    path.write_text(line + "\n42 passed\ncleanup\n", encoding="utf-8")
+                    note, lines = _check_excerpt(path, 0)
+                    failure = marker in ("0 tests ran", "ERROR: sensor")
+                    self.assertEqual("Possible failure" in note, failure)
+                    if failure:
+                        self.assertIn(marker, "\n".join(lines))
+
+    def test_marker_survives_split_colour_codes_and_overlapping_windows(self):
+        from vibecode_bestway.ci import _check_excerpt
+
+        path = self.tmp / "colours.log"
+        for offset in (3854, 3856, 4094, 8190):
+            with self.subTest(offset=offset):
+                line = "ж" * (offset - 10) + " 0 failed " + "\x1b[31mERROR: сбой\x1b[0m" + " y" * 250
+                path.write_text(line + "\n42 passed\n", encoding="utf-8")
+                note, lines = _check_excerpt(path, 0)
+                self.assertIn("Possible failure", note)
+                self.assertTrue(any("ERROR: сбой" in item for item in lines))
+                self.assertNotIn("\x1b", "".join(lines))
+
+    def test_distant_diagnostics_and_counts_on_the_same_line_survive_cleanup(self):
+        for code in (0, 17):
+            with self.subTest(exit=code):
+                result = self.summary(
+                    "print('1 failed: ' + 'x' * 600 + ' ERROR: sensor offline')\n"
+                    "print('Test result: failed ' + 'x' * 600 + ' 25 failed')\n"
+                    "print('Test result: ok ' + 'x' * 600 + ' 25 passed')\n"
+                    "print('cleanup\\n' * 10)\n"
+                    f"raise SystemExit({code})\n"
+                )
+                output = result.stdout + result.stderr
+                self.assertEqual(code, result.returncode, output[:500])
+                for marker in ("1 failed", "ERROR: sensor offline", "Test result: failed", "25 failed",
+                               "Test result: ok", "25 passed"):
+                    self.assertIn(marker, output)
+
     def test_empty_test_runs_and_unittest_failures_survive_the_cleanup(self):
         issues = ["collected 0 items", "no tests ran in 0.03s", "FAIL: test_login", "0 passing (1ms)"]
         result = self.summary(f"print(*{issues!r}, sep='\\n')\nprint('cleanup\\n' * 40)\n")

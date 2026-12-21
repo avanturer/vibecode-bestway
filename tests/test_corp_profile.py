@@ -413,6 +413,7 @@ class TestCorp(CorpCase):
                 with self.subTest(profile=profile, source=source):
                     text = self.event("codex", "session-start", "SessionStart", source=source)["additionalContext"]
                     lead = text.partition(hookio.PROVENANCE)[0]
+                    self.assertIn("Select fields or ranges at source", lead)
                     self.assertIn("Filter large results before text()", lead)
                     self.assertIn("full diff coverage, errors, statuses, verdicts and pending IDs", lead)
                     self.assertIn("matching role, worktree, path, scope and verified content", lead)
@@ -482,6 +483,13 @@ class TestCorp(CorpCase):
                 self.assertIn("experiments.md", text)
                 self.assertIn("delivery.md", text)
                 self.assertIn("messengers are strictly read-only", text)
+                policy = " ".join(text.split())
+                self.assertNotIn("Handle private work yourself", policy)
+                self.assertIn("Prefer approved structured reads over the browser when sufficient", policy)
+                self.assertIn("Only the lead manages JupyterHub sessions", policy)
+                self.assertIn("For unfinished reads note version, position and gaps", policy)
+                self.assertIn("verify before retrying", policy)
+                self.assertIn("release and verify your own allocations", policy)
                 self.assertIn("tracker.md", text)
                 self.assertIn("No assistant credit", text)
                 self.assertRegex(text, r'vbw(?:\.cmd")? project --replace REVISION')

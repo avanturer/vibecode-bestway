@@ -25,8 +25,9 @@ import re
 import shutil
 import stat
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import TextIO
 
 from . import formerly, hostos
 from .gitctx import GitContext
@@ -745,6 +746,59 @@ def _check_log():
                                        suffix=".log", delete=False)
 
 
+_EXCERPT_WIDTH = 240
+_COUNT = re.compile(r"\b(?:\d+ (?:passed|failed|errors?|tests?|skipped)|tests?(?: run)?:|test result:)", re.I)
+_ZERO_FAILURES = re.compile(r"\b(?:0 (?:failed|errors?|failures?)|(?:errors|failures)[:=] *0)\b", re.I)
+_PROBLEM = re.compile(r"\b(?:errors?|fail(?:ed|ures?)?|panic|fatal|no tests? ran|"
+                      r"0 (?:tests?|items|passing|passed))\b|Error:", re.I)
+
+
+def _log_windows(log: TextIO) -> Iterator[tuple[str, int, int]]:
+    """Scan each position once, with context on both sides of a block boundary.
+
+    A test can emit megabytes without a newline. Keep one excerpt on either side
+    so a split marker, its count and surrounding words are seen together.
+    """
+    window = ""
+    start = 0
+    while True:
+        chunk = log.readline(4096)
+        final = not chunk or chunk.endswith("\n")
+        # Leave a partial colour sequence in the overlap until the next read.
+        window = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x1a\x1c-\x1f\x7f]", "", window + chunk.replace("\t", " "))
+        end = len(window) if final else len(window) - _EXCERPT_WIDTH
+        if end > start and window[start:end].strip():
+            yield window.replace("\x1b", " "), start, end
+        if not chunk:
+            break
+        if final:
+            window, start = "", 0
+        elif end > start:
+            keep = max(0, end - _EXCERPT_WIDTH)
+            window, start = window[keep:], end - keep
+
+
+def _matching_clips(pattern: re.Pattern[str], line: str, start: int, end: int) -> Iterator[str]:
+    """Quote each distinct region containing markers, including distant ones on one line."""
+    source = line
+    if pattern is _PROBLEM:
+        # Mask benign counts without shifting the position of a later error.
+        source = _ZERO_FAILURES.sub(lambda m: " " * len(m[0]), line)
+    width = _EXCERPT_WIDTH - 8  # room for both ellipses
+    right = 0
+    for match in pattern.finditer(source, start):
+        if match.start() >= end:
+            break
+        if len(line) <= _EXCERPT_WIDTH:
+            yield line.strip()
+            return
+        if match.end() + 40 <= right or right == len(line):
+            continue  # The previous quote already shows the marker and its context.
+        left = min(max(0, match.start() - 80), len(line) - width)
+        right = left + width
+        yield ("... " if left else "") + line[left:right].strip() + (" ..." if right < len(line) else "")
+
+
 def _check_excerpt(path: Path, code: int) -> tuple[str, list[str]]:
     """Quote what the tool reported. Only its exit status decides the run."""
     from collections import deque
@@ -752,27 +806,16 @@ def _check_excerpt(path: Path, code: int) -> tuple[str, list[str]]:
     counts: deque[str] = deque(maxlen=3)
     tail: deque[str] = deque(maxlen=4)
     reasons: dict[str, None] = {}
-    note = "Test counts unknown"
     with path.open(encoding="utf-8", errors="replace") as log:
-        while chunk := log.readline(4096):
-            line = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x1f\x7f]", "", chunk).strip()
-            if not line:
-                continue
-            if len(line) > 240:
-                line = line[:150] + " ... " + line[-80:]
-            tail.append(line)
-            if re.search(r"\b(?:\d+ (?:passed|failed|errors?|tests?|skipped)|tests?(?: run)?:|"
-                         r"test result:)", line, re.I):
-                counts.append(line)
-                note = "Reported counts only"
-            # A green shard's "0 failed" must never crowd out the reason another failed.
-            diagnostic = re.sub(r"\b(?:0 (?:failed|errors?|failures?)|(?:errors|failures)[:=] *0)\b",
-                                "", line, flags=re.I)
-            if len(reasons) < 5 and re.search(
-                r"\b(?:errors?|fail(?:ed|ures?)?|panic|fatal|no tests? ran|"
-                r"0 (?:tests?|items|passing|passed))\b|Error:", diagnostic, re.I
-            ):
-                reasons[line] = None
+        for line, start, end in _log_windows(log):
+            tail.append(line.strip() if len(line) <= _EXCERPT_WIDTH else line[:150] + " ... " + line[-80:])
+            counts.extend(_matching_clips(_COUNT, line, start, end))
+            if len(reasons) < 5:
+                for clip in _matching_clips(_PROBLEM, line, start, end):
+                    reasons[clip] = None
+                    if len(reasons) == 5:
+                        break
+    note = "Reported counts only" if counts else "Test counts unknown"
     if reasons:
         note = "Possible failure or empty run in output. Review the log"
     lines = dict.fromkeys([*reasons, *counts, *(tail if code else list(tail)[-1:])])
