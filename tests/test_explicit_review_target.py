@@ -146,6 +146,30 @@ class TestTarget(corp.CorpCase):
         self.assertIn("origin/master", brief)
         self.assertNotIn(mergecheck.DELTA_REVIEW, brief)
 
+    def test_publish_only_the_explicit_push_or_mr(self):
+        named = self.diff("--base", "develop")
+        self.review("SubagentStart", "reviewer")
+        self.review("SubagentStop", "reviewer", "VERDICT: 0 blocking on " + named)
+        git(["update-ref", "refs/remotes/origin/topic", "HEAD"], self.repo)
+        for command in (
+            "git -c push.pushOption=merge_request.create push origin HEAD",
+            "glab api -X POST projects/1/merge_requests -f source_branch=other -f target_branch=master",
+            "glab mr update 7 --target-branch master",
+            "glab mr create -b master --title '--help' --description test --yes",
+            "glab mr create -b develop -ysother",
+            "glab mr create -b develop -ybmaster",
+        ):
+            with self.subTest(command=command):
+                result = self.call("codex", command)
+                self.assertEqual("deny", result.get("permissionDecision"))
+                self.assertNotIn("+publish", result["permissionDecisionReason"])
+        self.challenge("codex", "glab mr create -b develop -t 'Fix typo' -d 'Keep empty rows' --yes")
+        self.challenge("codex", "glab mr create --target-branch=develop --title '--help' --draft")
+        self.challenge("codex", "glab mr update 7 --description 'Updated results'")
+        self.assertNotEqual("deny", self.call("codex", "glab mr view 7").get("permissionDecision"))
+        git(["config", "--add", "push.pushOption", "merge_request.create"], self.repo)
+        self.assertIn("push.pushOption", self.call("codex", "git push origin HEAD")["permissionDecisionReason"])
+
     def test_target_must_exist_and_match_the_open_request(self):
         for bad in ("missing", "develop~0", "HEAD", "topic"):
             self.assertIn("base", self.diff("--base", bad, ok=False))

@@ -512,16 +512,18 @@ def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None
         if gitpolicy.pushes_the_trunk(ctx, target, args):
             hookio.deny_tool("Direct push to the trunk is blocked. Use a reviewed branch.")
     if workspace.corporate(str(target)):
-        _check_review(target, argv)
+        _check_review(target, argv, line)
 
 
-def _check_review(target: Path, argv: list[str]) -> None:
+def _check_review(target: Path, argv: list[str], line: str) -> None:
     from . import mergecheck
 
     _, verb, args = gitpolicy.split_git(argv)
-    create = shellcmd.program_name(argv[0]) == "glab" and _glab_action(argv[1:]) == "mr create"
+    create = _creating_mr(argv)
     if verb != "push" and not create:
         return
+    if shellcmd.parse(line).commands[-1].argv() != argv:
+        hookio.deny_tool("Run the reviewed command directly, without wrappers or environment overrides.")
     if not hookio.common_dir_of(str(target)):
         hookio.deny_tool("Run publication inside the reviewed checkout.")
     ctx = gitctx.resolve(target)
@@ -535,43 +537,79 @@ def _check_review(target: Path, argv: list[str]) -> None:
     if create:
         _check_mr(ctx, argv, record["base"])
     else:
-        _check_push_source(args, ctx.branch)
+        _check_push_source(ctx, argv, args)
 
 
-def _check_push_source(args: list[str], branch: str) -> None:
-    # One explicit branch. Push options can also open an MR or publish other refs.
+def _check_push_source(ctx, argv: list[str], args: list[str]) -> None:
+    prefix = argv[1:-(len(args) + 1)]
+    if prefix and not (len(prefix) == 2 and prefix[0] == "-C"):
+        hookio.deny_tool("Run git push directly in the reviewed checkout without config overrides.")
+    if gitctx._run(["config", "--get-all", "push.pushOption"], ctx.worktree_root, check=False):
+        hookio.deny_tool("Git push.pushOption can publish an MR implicitly. Resolve it before pushing.")
     words = [arg for arg in args if arg not in ("-u", "--set-upstream")]
-    if len(words) == 2 and words[0] == "origin":
-        source, sep, dest = words[1].partition(":")
-        names = {branch, f"refs/heads/{branch}"}
-        if source in names | {"HEAD"} and (not sep or dest in names):
-            return
-    hookio.deny_tool("Push only the reviewed HEAD with git push origin HEAD.")
+    if words not in (["origin", "HEAD"], ["origin", ctx.branch], ["origin", f"refs/heads/{ctx.branch}"]):
+        hookio.deny_tool("Push only the reviewed HEAD with git push origin HEAD.")
+
+
+def _creating_mr(argv: list[str]) -> bool:
+    if shellcmd.program_name(argv[0]) != "glab":
+        return False
+    action = _glab_action(argv[1:])
+    if action == "api" and _mr_api_write(argv):
+        hookio.deny_tool("Use glab mr view or list to read requests and glab mr create for publication.")
+    if action == "mr update":
+        _mr_options(argv[4:] if argv[3:4] and argv[3].isdecimal() else argv[3:], update=True)
+    return action == "mr create"
+
+
+def _mr_api_write(argv: list[str]) -> bool:
+    route = any(re.search(r"/merge_requests(?:/\d+)?/?(?:\?|$)", word) for word in argv)
+    if not route:
+        return False
+    options = iter(argv)
+    for word in options:
+        if word in ("-X", "--method"):
+            if next(options, "").upper() != "GET":
+                return True
+            continue
+        if word.startswith(("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input")):
+            return True
+    return False
 
 
 def _check_mr(ctx, argv: list[str], base: str) -> None:
-    if any(w.startswith(("-R", "--repo", "--hostname", "--push", "--fill", "--head", "--target-project")) for w in argv):
-        hookio.deny_tool("Create the MR separately in the reviewed checkout without overrides or auto-push.")
-    for short, flag, expected in (("-b", "--target-branch", base), ("-s", "--source-branch", ctx.branch)):
-        values = _branches(argv, short, flag)
-        if (values or flag == "--target-branch") and values != [expected]:
-            hookio.deny_tool(f"Use the reviewed MR branch {flag} {expected}.")
+    if argv[1:3] not in (["mr", "create"], ["merge-request", "create"]):
+        hookio.deny_tool("Create the MR inside the reviewed checkout without project overrides.")
+    branches = _mr_options(argv[3:])
+    if branches.get("target") != base or branches.get("source", ctx.branch) != ctx.branch:
+        hookio.deny_tool(f"Use the reviewed MR source {ctx.branch} and --target-branch {base}.")
     ref = f"refs/remotes/origin/{ctx.branch}"
     if gitctx._run(["rev-parse", "--verify", ref], ctx.worktree_root, check=False) != ctx.head:
         hookio.deny_tool(f"Fetch and verify origin/{ctx.branch} matches the reviewed HEAD before creating the MR.")
 
 
-def _branches(argv: list[str], short: str, flag: str) -> list[str]:
-    values = []
-    words = iter(argv)
+_MR_BRANCHES = {"-s": "source", "--source-branch": "source", "-b": "target", "--target-branch": "target"}
+_MR_VALUES = {"-t", "--title", "-d", "--description", "-l", "--label", "-a", "--assignee",
+              "-r", "--reviewer", "-m", "--milestone"}
+
+
+def _mr_options(args: list[str], *, update: bool = False) -> dict:
+    """Read each option with its value. Unknown options may publish another branch."""
+    branches = {}
+    words = iter(args)
     for word in words:
-        if word in (short, flag):
-            values.append(next(words, ""))
-        elif word.startswith(short):
-            values.append(word[len(short):].removeprefix("="))
-        elif word.startswith(flag + "="):
-            values.append(word.partition("=")[2])
-    return values
+        if word in ("-y", "--yes", "--draft", "--ready", "--squash", "--remove-source-branch"):
+            continue
+        flag, sep, value = word.partition("=")
+        field = _MR_BRANCHES.get(flag)
+        if field and not update and field not in branches:
+            branches[field] = value if sep else next(words, "")
+        elif flag in _MR_VALUES:
+            if not sep:
+                next(words, None)
+        else:
+            hookio.deny_tool("Use separate MR flags and explicit text. Changing the target needs a new review.")
+    return branches
 
 
 _STAGED = {"--amend", "--signoff", "-s", "-S", "--gpg-sign", "-q", "--quiet"}
@@ -765,15 +803,26 @@ def _glab_action(args: list[str]) -> str:
             break
         if word in ("-R", "--repo", "--hostname", "-m", "--message", "--squash-message", "--sha"):
             next(words, None)
-        elif word in ("-h", "--help"):
+        elif word in ("-h", "--help") and _glab_help(args):
             return "view"
         elif not word.startswith("-") and len(commands) < 2:
             commands.append(word)
-    if commands in (["mr", "merge"], ["merge-request", "merge"], ["mr", "create"], ["merge-request", "create"]):
+    return _glab_command(commands)
+
+
+def _glab_help(args: list[str]) -> bool:
+    # A message or a title can itself be "--help".
+    return all(not part.startswith("-") for part in args[:-1]) and args[-1] in ("-h", "--help")
+
+
+def _glab_command(commands: list[str]) -> str:
+    if commands[:1] == ["api"]:
+        return "api"
+    if len(commands) != 2:
+        return "unknown"
+    if commands[0] in ("mr", "merge-request") and commands[1] in ("merge", "create", "update"):
         return "mr " + commands[1]
-    if len(commands) == 2 and commands[0] != "api":
-        return commands[1]
-    return "unknown"
+    return commands[1]
 
 
 def _explicit_project(event: hookio.HookEvent, argv: list[str]) -> bool:
