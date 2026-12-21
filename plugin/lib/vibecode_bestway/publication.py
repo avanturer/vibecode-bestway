@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import getopt
 import hashlib
 import json
 import re
@@ -572,32 +573,28 @@ def _creating_mr(argv: list[str]) -> bool:
 
 
 def _mr_api_write(argv: list[str]) -> bool:
-    # Match the endpoint, never the text of a field. Fields imply POST unless GET is explicit.
-    route = fields = False
-    methods = []
-    words = iter(argv)
-    for word in words:
-        flag, attached, _ = word.partition("=")
-        if flag in ("-f", "-F", "--raw-field", "--field"):
-            if not attached:
-                next(words, None)
-            fields = True
-        elif not word.startswith("-"):
-            if re.search(r"/merge_requests(?:/[^/?#]+)?/?(?:[?#]|$)", word):
-                route = True
-        elif word not in ("-i", "--include", "--paginate", "--silent"):
-            methods.append(_api_method(word, words))
-    return route and (methods != ["GET"] if methods else fields)
+    # Parse flags once, including joined short options, before inspecting the endpoint.
+    try:
+        options, positional = getopt.gnu_getopt(argv[1:], "iX:f:F:H:R:", [
+            "include", "paginate", "silent", "method=", "field=", "raw-field=", "input=",
+            "header=", "hostname=", "repo=", "jq=", "output=", "verbose",
+        ])
+    except getopt.GetoptError:
+        return True
+    if len(positional) != 2 or positional[0] != "api":
+        return True
+    methods = [value.lstrip("=").upper() for flag, value in options if flag in ("-X", "--method")]
+    fields = [value for flag, value in options if flag in ("-f", "-F", "--field", "--raw-field", "--input")]
+    if methods == ["GET"] or not (methods or fields):
+        return False
+    return _targets_mr(positional[1], fields)
 
 
-def _api_method(word: str, words) -> str:
-    if word in ("-X", "--method"):
-        return next(words, "").upper()
-    if word.startswith("-X"):
-        return word[2:].removeprefix("=").upper()
-    if word.startswith("--method="):
-        return word.partition("=")[2].upper()
-    return ""
+def _targets_mr(endpoint: str, fields: list[str]) -> bool:
+    path, _, query = endpoint.partition("?")
+    if "$" in path or re.search(r"/merge_requests(?:/[^/]+)?/?$", path):
+        return True
+    return any(item.partition("=")[0] == "target_branch" for item in fields + query.split("&"))
 
 
 def _check_mr(ctx, argv: list[str], base: str) -> None:
