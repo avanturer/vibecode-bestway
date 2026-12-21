@@ -209,7 +209,7 @@ def at_its_end(event: hookio.HookEvent) -> None:
     from vibecode_bestway import config, sessions, worktree
 
     try:
-        ctx = hookio.repo(event.cwd or os.getcwd())
+        ctx = hookio.repo(workspace.review_tree(event))
     except hookio.NotApplicable:
         hookio.emit_silent()
     if not config.enforcing(ctx)[0]:
@@ -229,7 +229,7 @@ def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
 
     Raises `NotApplicable` where the folder is no repository, which has neither."""
     try:
-        ctx = hookio.repo(event.cwd or os.getcwd())
+        ctx = hookio.repo(workspace.review_tree(event))
     except FileNotFoundError as exc:
         # Without git the host still needs the role instructions.
         raise hookio.NotApplicable(str(exc)) from exc

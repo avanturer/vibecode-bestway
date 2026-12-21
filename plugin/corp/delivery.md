@@ -104,9 +104,12 @@ remain. Do available checks yourself. Preserve personal review and approval.
   Use one concrete subject and a real task key if known. Add a body only for a
   missing reason, constraint or consequence. Verify staged paths, index and message
   before requesting +commit.
-- Before push verify the official base and actual committed diff with `vbw diff-id`.
-  Behaviour changes require fresh independent Git review and a recorded verdict.
-  Pending review cannot certify a commit.
+- Before pushing behaviour changes, verify the team's actual target (and live MR
+  if open), fetch it and run `vbw diff-id --base BRANCH` in the committed checkout.
+  Pass that tree, base SHA, HEAD and diff ID to a fresh independent Git reviewer.
+  Run `vbw diff-id --check --base BRANCH` there before publication. Stop on a gap
+  or mismatch. Push only the reviewed HEAD and name the same target on the MR.
+  Pending review cannot certify a commit. Never import verdicts from another clone.
 - Trace effective CI rules, includes, triggers, manual jobs, allowed failures,
   execution identity and final destinations before any action, including push.
   A dev label can still write production. Check required jobs and artifacts directly.

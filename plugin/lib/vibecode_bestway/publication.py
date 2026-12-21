@@ -508,8 +508,47 @@ def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None
         hookio.deny_tool("Request a separate push and pull request. Never bundle both.")
     _, verb, args = gitpolicy.split_git(argv)
     if verb == "push" and hookio.common_dir_of(str(target)):
-        if gitpolicy.pushes_the_trunk(gitctx.resolve(target), target, args):
+        ctx = gitctx.resolve(target)
+        if gitpolicy.pushes_the_trunk(ctx, target, args):
             hookio.deny_tool("Direct push to the trunk is blocked. Use a reviewed branch.")
+    if workspace.corporate(str(target)):
+        _check_review(target, argv)
+
+
+def _check_review(target: Path, argv: list[str]) -> None:
+    from . import mergecheck
+
+    _, verb, args = gitpolicy.split_git(argv)
+    create = shellcmd.program_name(argv[0]) == "glab" and argv[1:3] in (["mr", "create"], ["merge-request", "create"])
+    if (verb != "push" and not create) or not hookio.common_dir_of(str(target)):
+        return
+    ctx = gitctx.resolve(target)
+    if not mergecheck._review_data(ctx).get("target"):
+        return
+    record = mergecheck._record_here(ctx)
+    patch, reason = mergecheck.patch_result(ctx, record, ctx.head)
+    problem = reason or mergecheck.review_problem(ctx, record, patch)
+    if problem:
+        hookio.deny_tool(problem)
+    if create:
+        _check_mr_branches(argv, ctx.branch, record["base"])
+    else:
+        _check_push_source(args, ctx.branch)
+
+
+def _check_push_source(args: list[str], branch: str) -> None:
+    words = gitpolicy._push_words(args) or []
+    sources = {"HEAD", branch, f"refs/heads/{branch}"}
+    if len(words) != 2 or words[0] != "origin" or words[1].lstrip("+").split(":")[0] not in sources:
+        hookio.deny_tool("Push only the reviewed HEAD with git push origin HEAD.")
+
+
+def _check_mr_branches(argv: list[str], branch: str, base: str) -> None:
+    for short, flag, expected in (("-b", "--target-branch", base), ("-s", "--source-branch", branch)):
+        values = [argv[i + 1] for i, word in enumerate(argv[:-1]) if word in (short, flag)]
+        values.extend(word.partition("=")[2] for word in argv if word.startswith(flag + "="))
+        if (values or flag == "--target-branch") and values != [expected]:
+            hookio.deny_tool(f"Use the reviewed MR branch {flag} {expected}.")
 
 
 _STAGED = {"--amend", "--signoff", "-s", "-S", "--gpg-sign", "-q", "--quiet"}

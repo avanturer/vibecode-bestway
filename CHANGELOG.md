@@ -2,6 +2,9 @@
 
 ## v4.9.3
 
+- Use `vbw diff-id --base BRANCH` before an MR when the team targets a different
+  branch from the default. Codex can start the review from a linked corp folder.
+  `vbw diff-id --check` verifies the recorded verdict against the base and HEAD.
 - Large tool results and repeated document reads filled long Codex conversations.
   All profiles now tell the lead to select excerpts before returning results,
   check that documents are still current and recover missing parts of a review.

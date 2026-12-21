@@ -2,7 +2,7 @@
 # tools/check_docstrings.py --ids arrived. This list only shrinks: a file past its number fails, and
 # a file under it fails until its number is lowered. Never add a line or raise a number.
 plugin/bin/checkpoint 16
-plugin/bin/vbw 51
+plugin/bin/vbw 50
 plugin/bin/vbw-attempt 2
 plugin/bin/vbw-ci 8
 plugin/bin/vbw-doctor 29

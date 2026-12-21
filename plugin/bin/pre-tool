@@ -2275,7 +2275,7 @@ def _workspace_settings(event: hookio.HookEvent) -> None:
     if event.event_name != "PreToolUse":
         return
     file = workspace.registry()
-    protected = {file, file.parent / "publish"}
+    protected = {file, file.parent / "publish", file.parent / "reviews"}
     cwd = event.cwd or os.getcwd()
     if event.tool_name == "Bash":
         _workspace_shell(str(event.tool_input.get("command", "")), cwd, protected | set(map(hostos.resolve, protected)))

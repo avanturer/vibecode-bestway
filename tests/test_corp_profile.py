@@ -14,7 +14,7 @@ from test_codex_gates_answer_as_codex_reads import CodexCase
 from vibecode_bestway import config, defects, gitctx, hookio, plan, quick, store, worktree
 
 
-class TestCorp(CodexCase):
+class CorpCase(CodexCase):
     def setUp(self):
         super().setUp()
         env = mock.patch.dict(os.environ, {"CODEX_HOME": str(self.tmp / "private")})
@@ -64,6 +64,8 @@ class TestCorp(CodexCase):
     def approve(self, host, prompt):
         self.event(host, "prompt-capture", "UserPromptSubmit", prompt=prompt)
 
+
+class TestCorp(CorpCase):
     def test_profile_is_local_and_no_plugin_files_reach_the_diff(self):
         ctx = self.ctx()
         self.assertEqual(config.profile(ctx), "corp")
