@@ -500,11 +500,12 @@ def _plain_cd(part: shellcmd.Command) -> bool:
 
 def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None:
     line = str(event.tool_input.get("command", ""))
-    if argv and shellcmd.program_name(argv[0]) in ("vbw-report", "vbw-report.cmd"):
+    program = shellcmd.program_name(argv[0]) if argv else ""
+    if program in ("vbw-report", "vbw-report.cmd"):
         hookio.deny_tool("Defect reporting is off in a linked workspace.")
     if not _direct(line):
         hookio.deny_tool("Run publication as a separate direct command after all local changes.")
-    if argv and shellcmd.program_name(argv[0]) in ("vbw-ship", "vbw-ship.cmd"):
+    if program in ("vbw-ship", "vbw-ship.cmd"):
         hookio.deny_tool("Request a separate push and pull request. Never bundle both.")
     _, verb, args = gitpolicy.split_git(argv)
     if verb == "push" and hookio.common_dir_of(str(target)):
@@ -512,6 +513,8 @@ def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None
         if gitpolicy.pushes_the_trunk(ctx, target, args):
             hookio.deny_tool("Direct push to the trunk is blocked. Use a reviewed branch.")
     if workspace.corporate(str(target)):
+        if verb == "send-pack":
+            hookio.deny_tool("Use git push origin HEAD in the reviewed checkout.")
         _check_review(target, argv, line)
 
 
@@ -570,16 +573,17 @@ def _mr_api_write(argv: list[str]) -> bool:
     route = any(re.search(r"/merge_requests(?:/\d+)?/?(?:\?|$)", word) for word in argv)
     if not route:
         return False
-    methods = []
-    options = iter(argv)
-    for word in options:
+    # Only recognised reads. A field alone can change the default method to POST.
+    words = iter(argv)
+    for word in words:
+        if not word.startswith("-") or word in ("-i", "--include", "--paginate", "--silent"):
+            continue
         if word in ("-X", "--method"):
-            methods.append(next(options, "").upper())
-        elif word.startswith(("-X", "--method=")):
-            methods.append(word.removeprefix("-X").removeprefix("--method=").lstrip("=").upper())
-    if methods:
-        return methods != ["GET"]
-    return any(word.startswith(("-f", "-F", "--field", "--raw-field", "--input")) for word in argv)
+            if next(words, "").upper() != "GET":
+                return True
+        elif word.upper() not in ("-XGET", "-X=GET", "--METHOD=GET"):
+            return True
+    return False
 
 
 def _check_mr(ctx, argv: list[str], base: str) -> None:

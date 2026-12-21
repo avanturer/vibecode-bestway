@@ -197,6 +197,17 @@ class TestTarget(corp.CorpCase):
                 with self.subTest(host=host, method=method):
                     self.challenge(host, "glab api " + method + " projects/1/merge_requests")
 
+    def test_low_level_transports_cannot_replace_the_reviewed_commands(self):
+        for host in ("codex", "claude"):
+            for command in ("git send-pack . HEAD:refs/heads/master",
+                            "glab api -iXPUT 'projects/1/merge_requests/7?target_branch=master'",
+                            "glab api -iXPUT projects/1/merge_requests/7 -iftarget_branch=master"):
+                with self.subTest(host=host, command=command):
+                    reason = self.call(host, command)["permissionDecisionReason"]
+                    self.assertNotIn("+publish", reason)
+            self.challenge(host, "glab api --paginate projects/1/merge_requests")
+            self.challenge(host, "glab api -i -X GET projects/1/merge_requests/7")
+
     def test_target_must_exist_and_match_the_open_request(self):
         for bad in ("missing", "develop~0", "HEAD", "topic"):
             self.assertIn("base", self.diff("--base", bad, ok=False))
