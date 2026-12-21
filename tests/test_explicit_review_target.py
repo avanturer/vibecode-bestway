@@ -213,6 +213,20 @@ class TestTarget(corp.CorpCase):
             self.challenge(host, "glab api -i -X GET projects/1/merge_requests/7")
             self.challenge(host, "glab api -X GET projects/1/merge_requests -f state=opened")
 
+    def test_gitlab_api_distinguishes_the_route_from_field_values(self):
+        for host in ("codex", "claude"):
+            for args in ('-X POST projects/1/issues/7/notes -f "body=Check target_branch before merging"',
+                         '-X POST projects/1/issues/7/notes --field="body=See projects/1/merge_requests/7"',
+                         '-X GET "projects/1/merge_requests/$MR_IID" --raw-field=render_html=true',
+                         '--field=state=opened projects/1/merge_requests --method=GET'):
+                with self.subTest(host=host, args=args):
+                    self.challenge(host, "glab api " + args)
+            for args in ("--field=target_branch=master projects/1/merge_requests/7",
+                         "projects/1/merge_requests/7 --raw-field=target_branch=master -X PUT"):
+                with self.subTest(host=host, args=args):
+                    result = self.call(host, "glab api " + args)
+                    self.assertNotIn("+publish", result["permissionDecisionReason"])
+
     def test_target_must_exist_and_match_the_open_request(self):
         for bad in ("missing", "develop~0", "HEAD", "topic"):
             self.assertIn("base", self.diff("--base", bad, ok=False))

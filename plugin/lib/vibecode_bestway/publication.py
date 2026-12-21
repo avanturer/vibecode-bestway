@@ -572,23 +572,22 @@ def _creating_mr(argv: list[str]) -> bool:
 
 
 def _mr_api_write(argv: list[str]) -> bool:
-    if not any(re.search(r"/merge_requests(?:/[^/?#]+)?/?(?:[?#]|$)|target_branch", word) for word in argv):
-        return False
-    # A field changes the default method to POST unless GET is explicit.
-    method = ""
-    fields = False
+    # Match the endpoint, never the text of a field. Fields imply POST unless GET is explicit.
+    route = fields = False
+    methods = []
     words = iter(argv)
     for word in words:
-        if not word.startswith("-") or word in ("-i", "--include", "--paginate", "--silent"):
-            continue
-        if word in ("-f", "-F", "--raw-field", "--field"):
-            next(words, None)
+        flag, attached, _ = word.partition("=")
+        if flag in ("-f", "-F", "--raw-field", "--field"):
+            if not attached:
+                next(words, None)
             fields = True
-            continue
-        method = _api_method(word, words)
-        if method != "GET":
-            return True
-    return fields and not method
+        elif not word.startswith("-"):
+            if re.search(r"/merge_requests(?:/[^/?#]+)?/?(?:[?#]|$)", word):
+                route = True
+        elif word not in ("-i", "--include", "--paginate", "--silent"):
+            methods.append(_api_method(word, words))
+    return route and (methods != ["GET"] if methods else fields)
 
 
 def _api_method(word: str, words) -> str:
