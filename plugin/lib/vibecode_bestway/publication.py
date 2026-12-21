@@ -546,8 +546,12 @@ def _check_push_source(ctx, argv: list[str], args: list[str]) -> None:
         hookio.deny_tool("Run git push directly in the reviewed checkout without config overrides.")
     if gitctx._run(["config", "--get-all", "push.pushOption"], ctx.worktree_root, check=False):
         hookio.deny_tool("Git push.pushOption can publish an MR implicitly. Resolve it before pushing.")
-    words = [arg for arg in args if arg not in ("-u", "--set-upstream")]
-    if words not in (["origin", "HEAD"], ["origin", ctx.branch], ["origin", f"refs/heads/{ctx.branch}"]):
+    if "--no-follow-tags" not in args and gitctx._run(
+            ["config", "--bool", "--get", "push.followTags"], ctx.worktree_root, check=False) == "true":
+        hookio.deny_tool("push.followTags may publish tags too. Use git push --no-follow-tags origin HEAD.")
+    # A branch name can be redirected by remote.origin.push.
+    words = [arg for arg in args if arg not in ("-u", "--set-upstream", "--no-follow-tags")]
+    if words != ["origin", "HEAD"]:
         hookio.deny_tool("Push only the reviewed HEAD with git push origin HEAD.")
 
 
@@ -566,15 +570,16 @@ def _mr_api_write(argv: list[str]) -> bool:
     route = any(re.search(r"/merge_requests(?:/\d+)?/?(?:\?|$)", word) for word in argv)
     if not route:
         return False
+    methods = []
     options = iter(argv)
     for word in options:
         if word in ("-X", "--method"):
-            if next(options, "").upper() != "GET":
-                return True
-            continue
-        if word.startswith(("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input")):
-            return True
-    return False
+            methods.append(next(options, "").upper())
+        elif word.startswith(("-X", "--method=")):
+            methods.append(word.removeprefix("-X").removeprefix("--method=").lstrip("=").upper())
+    if methods:
+        return methods != ["GET"]
+    return any(word.startswith(("-f", "-F", "--field", "--raw-field", "--input")) for word in argv)
 
 
 def _check_mr(ctx, argv: list[str], base: str) -> None:
@@ -652,6 +657,9 @@ def _check(event: hookio.HookEvent, commands: list, roots: set[Path], linked: bo
 
 
 def _check_merge(event: hookio.HookEvent, argv: list[str]) -> None:
+    if event.tool_name.endswith(("__update_merge_request", "__gitlab_update_merge_request")):
+        if {"target_branch", "targetBranch"} & event.tool_input.keys() and workspace.corporate(event.cwd):
+            hookio.deny_tool("Changing the MR target needs a new review.")
     if event.tool_name.endswith(("__create_merge_request", "__gitlab_create_merge_request")) and workspace.corporate(event.cwd):
         hookio.deny_tool("Use glab mr create in the reviewed checkout to verify the source and target.")
     if _gitlab_merge(event.tool_name, argv) and _explicit_project(event, argv):

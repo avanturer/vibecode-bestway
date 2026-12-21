@@ -60,7 +60,7 @@ class TestTarget(corp.CorpCase):
         self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + actual)
         self.repo = branch
         self.assertEqual(actual, self.diff("--check"))
-        command = "git push origin topic"
+        command = "git push origin HEAD"
         self.approve("codex", self.challenge("codex", command))
         self.assertNotEqual(self.call("codex", command).get("permissionDecision"), "deny")
         git(["commit", "--allow-empty", "-qm", "new head"], branch)
@@ -169,6 +169,33 @@ class TestTarget(corp.CorpCase):
         self.assertNotEqual("deny", self.call("codex", "glab mr view 7").get("permissionDecision"))
         git(["config", "--add", "push.pushOption", "merge_request.create"], self.repo)
         self.assertIn("push.pushOption", self.call("codex", "git push origin HEAD")["permissionDecisionReason"])
+
+    def test_config_cannot_redirect_a_reviewed_push_or_add_tags_after_consent(self):
+        named = self.diff("--base", "develop")
+        self.review("SubagentStart", "reviewer")
+        self.review("SubagentStop", "reviewer", "VERDICT: 0 blocking on " + named)
+        git(["config", "remote.origin.push", "refs/heads/topic:refs/heads/master"], self.repo)
+        for ref in ("topic", "refs/heads/topic"):
+            with self.subTest(ref=ref):
+                why = self.call("codex", "git push origin " + ref)["permissionDecisionReason"]
+                self.assertNotIn("+publish", why)
+        command = "git push origin HEAD"
+        self.approve("codex", self.challenge("codex", command))
+        git(["config", "push.followTags", "true"], self.repo)
+        self.assertIn("followTags", self.call("codex", command)["permissionDecisionReason"])
+        self.challenge("codex", "git push --no-follow-tags origin HEAD")
+
+    def test_gitlab_retarget_and_read_methods_on_both_hosts(self):
+        for host in ("codex", "claude"):
+            for name in ("mcp__gitlab__update_merge_request", "mcp__gitlab__gitlab_update_merge_request"):
+                with self.subTest(host=host, name=name):
+                    result = self.event(host, "pre-tool", "PreToolUse", tool_name=name,
+                                        tool_input={"merge_request_iid": 7, "target_branch": "master"})
+                    self.assertIn("target", result["permissionDecisionReason"])
+                    self.assertNotIn("+publish", result["permissionDecisionReason"])
+            for method in ("--method GET", "--method=GET", "-XGET"):
+                with self.subTest(host=host, method=method):
+                    self.challenge(host, "glab api " + method + " projects/1/merge_requests")
 
     def test_target_must_exist_and_match_the_open_request(self):
         for bad in ("missing", "develop~0", "HEAD", "topic"):
