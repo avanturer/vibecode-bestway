@@ -355,6 +355,8 @@ def _invocation(part: shellcmd.Command) -> tuple[list[str], list[str]]:
         if len(run) == len(argv):
             break
         wrappers.append(argv[:len(argv) - len(run)])
+    if run and shellcmd.program_name(run[0]) in ("git-push", "git-send-pack"):
+        run = ["git", shellcmd.program_name(run[0])[4:], *run[1:]]
     return run, _wrapper_dirs(wrappers)
 
 
@@ -570,20 +572,33 @@ def _creating_mr(argv: list[str]) -> bool:
 
 
 def _mr_api_write(argv: list[str]) -> bool:
-    route = any(re.search(r"/merge_requests(?:/\d+)?/?(?:\?|$)", word) for word in argv)
-    if not route:
+    if not any(re.search(r"/merge_requests(?:/[^/?#]+)?/?(?:[?#]|$)|target_branch", word) for word in argv):
         return False
-    # Only recognised reads. A field alone can change the default method to POST.
+    # A field changes the default method to POST unless GET is explicit.
+    method = ""
+    fields = False
     words = iter(argv)
     for word in words:
         if not word.startswith("-") or word in ("-i", "--include", "--paginate", "--silent"):
             continue
-        if word in ("-X", "--method"):
-            if next(words, "").upper() != "GET":
-                return True
-        elif word.upper() not in ("-XGET", "-X=GET", "--METHOD=GET"):
+        if word in ("-f", "-F", "--raw-field", "--field"):
+            next(words, None)
+            fields = True
+            continue
+        method = _api_method(word, words)
+        if method != "GET":
             return True
-    return False
+    return fields and not method
+
+
+def _api_method(word: str, words) -> str:
+    if word in ("-X", "--method"):
+        return next(words, "").upper()
+    if word.startswith("-X"):
+        return word[2:].removeprefix("=").upper()
+    if word.startswith("--method="):
+        return word.partition("=")[2].upper()
+    return ""
 
 
 def _check_mr(ctx, argv: list[str], base: str) -> None:

@@ -200,6 +200,10 @@ class TestTarget(corp.CorpCase):
     def test_low_level_transports_cannot_replace_the_reviewed_commands(self):
         for host in ("codex", "claude"):
             for command in ("git send-pack . HEAD:refs/heads/master",
+                            "/usr/lib/git-core/git-push origin HEAD",
+                            "/usr/lib/git-core/git-send-pack . HEAD:refs/heads/master",
+                            'glab api -iXPUT "projects/1/merge_requests/${MR_IID}?target_branch=master"',
+                            'glab api -X PUT "projects/1/merge_requests/$MR_IID" -f target_branch=master',
                             "glab api -iXPUT 'projects/1/merge_requests/7?target_branch=master'",
                             "glab api -iXPUT projects/1/merge_requests/7 -iftarget_branch=master"):
                 with self.subTest(host=host, command=command):
@@ -207,6 +211,7 @@ class TestTarget(corp.CorpCase):
                     self.assertNotIn("+publish", reason)
             self.challenge(host, "glab api --paginate projects/1/merge_requests")
             self.challenge(host, "glab api -i -X GET projects/1/merge_requests/7")
+            self.challenge(host, "glab api -X GET projects/1/merge_requests -f state=opened")
 
     def test_target_must_exist_and_match_the_open_request(self):
         for bad in ("missing", "develop~0", "HEAD", "topic"):
