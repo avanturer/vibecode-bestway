@@ -1048,6 +1048,10 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0, 
 def _matches_selection(ctx, began: dict, patch: str, agent_id: str, selection) -> bool:
     """A missing pin must not let a late stop or transcript replay fall back to cwd."""
     if selection is None:
+        from . import hookio
+
+        if hookio.codex() and config.profile(ctx) == config.CORP and agent_id not in began.get("agents", []):
+            return False
         return agent_id not in began.get("pinned", [])
     comparison = _comparison(ctx, _record_here(ctx))
     return (bool(comparison) and selection.get("patch") == patch

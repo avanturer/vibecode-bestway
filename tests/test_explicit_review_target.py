@@ -151,15 +151,36 @@ class TestTarget(corp.CorpCase):
         self.assertIn(named, brief)
         self.assertNotIn(str(first), brief)
 
-    def test_switch_to_another_corp_workspace_keeps_its_local_brief(self):
-        first = self.repo
-        self.diff("--base", "develop")
+    def another_workspace(self):
         other = self.tmp / "other workspace"
         other.mkdir()
         (other / "AGENTS.md").write_text("different project")
         self.repo = make_repo(other)
         with mock.patch.dict(os.environ, VBW_SESSION_ID=""):
             self.cli("vbw", "profile", "corp", "--workspace", str(other))
+
+    def test_lost_pin_cannot_borrow_another_local_reviewers_registration(self):
+        named = self.diff("--base", "develop")
+        self.review("SubagentStart", "original")
+        workspace._review_path("office\0original").unlink()
+        self.diff("--base", "missing", ok=False)
+        self.another_workspace()
+        git(["switch", "-qc", "local"], self.repo)
+        self.change("mine")
+        git(["commit", "--allow-empty", "-qm", "other head"], self.repo)
+        self.assertEqual(named, self.diff())
+        self.assertIn(named, self.review("SubagentStart", "local-reader"))
+        reply = "VERDICT: 0 blocking on " + named
+        self.review("SubagentStop", "original", reply)
+        self.assertFalse(mergecheck._review_data(self.ctx()).get(mergecheck.VERDICTS))
+        self.review("SubagentStop", "local-reader", reply)
+        rows = mergecheck._review_data(self.ctx())[mergecheck.VERDICTS]
+        self.assertEqual(["local-reader"], [row["agent"] for row in rows.values()])
+
+    def test_switch_to_another_corp_workspace_keeps_its_local_brief(self):
+        first = self.repo
+        self.diff("--base", "develop")
+        self.another_workspace()
         git(["switch", "-qc", "local"], self.repo)
         self.change("local")
         named = self.diff()
