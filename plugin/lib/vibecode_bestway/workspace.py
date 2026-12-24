@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 from pathlib import Path
 
 from . import codexinstall, hookio, hostos, quick, store
@@ -93,48 +94,64 @@ class ReviewUnavailable(Exception):
     """The selected comparison cannot safely be used for a Git verdict."""
 
 
+def _review_location(ctx, record: dict):
+    chat = os.environ.get(hookio.SESSION_ENV) or os.environ.get("CODEX_THREAD_ID")
+    tree = str(ctx.worktree_root)
+    root = active(tree) if record.get("base_sha") and chat and corporate(tree) else None
+    return (_review_path(chat), root) if root else (None, None)
+
+
 def register_review(ctx, patch: str, record: dict, select: bool) -> bool:
     """Reserve and verify the chat's selection before advertising a comparison."""
     from . import mergecheck
 
-    chat = os.environ.get(hookio.SESSION_ENV) or os.environ.get("CODEX_THREAD_ID")
-    tree = str(ctx.worktree_root)
-    if not (record.get("base_sha") and chat and corporate(tree) and active(tree)):
+    path, root = _review_location(ctx, record)
+    if not path:
         return mergecheck.note_the_diff(ctx, patch, record=record)
     if not select and mergecheck._registered(ctx, patch, "", record):
         return True
-    path = _review_path(chat)
     try:
-        with store.file_lock(_pending(path).with_suffix(".lock")):
-            return _register_selection(ctx, patch, record, path, select)
-    except (OSError, store.LockTimeout) as exc:
+        with store.file_lock(path.with_suffix(".lock")):
+            return _register_selection(ctx, patch, record, path, root, select)
+    except OSError as exc:
+        _retire_selection(path)
+        raise ReviewUnavailable from exc
+    except store.LockTimeout as exc:
         raise ReviewUnavailable from exc
 
 
-def _pending(path: Path) -> Path:
-    """An unfinished selection stays visible even if the reviews directory is read-only."""
-    return path.parent.parent / ("review-" + path.stem + ".pending")
+def _retire_selection(path: Path) -> None:
+    """A read-only directory can still hold a writable stale selection. Never follow links."""
+    try:
+        before = path.lstat()
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            return
+        flags = os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(path, flags), "wb") as stream:
+            opened = os.fstat(stream.fileno())
+            if os.path.samestat(before, opened) and opened.st_nlink == 1:
+                stream.truncate(0)
+    except OSError as exc:
+        raise ReviewUnavailable from exc
 
 
-def _register_selection(ctx, patch: str, record: dict, path: Path, select: bool) -> bool:
+def _register_selection(ctx, patch: str, record: dict, path: Path, root: Path, select: bool) -> bool:
     from . import mergecheck
 
     current = store.read_json(path)
     if not select and (not isinstance(current, dict) or current.get("tree") != str(ctx.worktree_root)):
         return mergecheck.note_the_diff(ctx, patch, record=record)
-    # Retire the earlier choice before testing either store. Clear only after readback.
-    store.write_json(_pending(path), {})
+    # Prove selection storage is writable before changing Git registration.
     store.write_json(path, {})
     if not mergecheck.note_the_diff(ctx, patch, record=record):
         return False
     if not mergecheck._registered(ctx, patch, "", record):
         return False
     selection = {"tree": str(ctx.worktree_root), "common": str(ctx.common_dir), "patch": patch,
-                 "comparison": mergecheck._comparison(ctx, record)}
+                 "workspace": str(root), "comparison": mergecheck._comparison(ctx, record)}
     store.write_json(path, selection)
     if store.read_json(path) != selection:
         raise ReviewUnavailable
-    hostos.unlink(_pending(path))
     return True
 
 
@@ -156,7 +173,7 @@ def _pinned_review(cwd: str, chat: str, agent: str, ending: bool):
     if ending and selection is None and not hostos.is_file(path):
         return hookio.repo(cwd), None
     try:
-        ctx = _selected_checkout(cwd, selection)
+        ctx = _selected_checkout(selection)
         if ending:
             hostos.unlink(pin)
         else:
@@ -169,24 +186,22 @@ def _pinned_review(cwd: str, chat: str, agent: str, ending: bool):
 
 
 def _follows_selection(cwd: str, path: Path, selection) -> bool:
-    # A new reviewer in another clone starts locally. Only an existing pin follows
-    # a reviewer back to the original clone when the chat has since moved.
-    if not active(cwd) or not corporate(cwd):
+    # Only a start inside the selected workspace follows its explicit choice.
+    # A stop belongs to the original reviewer even if the chat has moved.
+    if selection is None and not hostos.is_file(path):
         return False
-    common = hookio.common_dir_of(cwd)
-    if common and isinstance(selection, dict) and selection.get("common") not in (None, str(common)):
+    root = active(cwd)
+    if not root or not corporate(cwd):
         return False
-    if hostos.is_file(_pending(path)):
-        raise ReviewUnavailable
-    return selection is not None or hostos.is_file(path)
+    return not isinstance(selection, dict) or selection.get("workspace") in (None, str(root))
 
 
-def _selected_checkout(cwd: str, selection):
+def _selected_checkout(selection):
     if not isinstance(selection, dict) or not isinstance(selection.get("tree"), str):
         raise ReviewUnavailable
     tree = selection["tree"]
-    root = active(cwd)
-    if not root or root != active(tree) or not corporate(tree):
+    root = active(tree)
+    if not root or str(root) != selection.get("workspace") or not corporate(tree):
         raise ReviewUnavailable
     ctx = hookio.repo(tree)
     if str(ctx.worktree_root) != tree or str(ctx.common_dir) != selection.get("common"):

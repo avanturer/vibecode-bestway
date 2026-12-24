@@ -87,6 +87,37 @@ class TestTarget(corp.CorpCase):
         self.repo = second
         self.assertIn("blocking", self.diff("--check", ok=False))
 
+    def test_start_from_a_sibling_clone_uses_the_explicit_selection_even_on_identical_patches(self):
+        first = self.repo
+        second = self.outer / "second"
+        git(["clone", "-q", str(first), str(second)], first)
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD^"], second)
+        self.repo = second
+        named = self.diff("--base", "develop")
+        self.repo = first
+        self.assertEqual(named, self.diff("--base", "develop"))
+        self.repo = second
+        brief = self.review("SubagentStart", "reader")
+        self.assertIn(str(first), brief)
+        self.repo = first
+        self.assertEqual(named, self.diff())
+        self.repo = second
+        self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + named)
+        self.assertIn("verdict", self.diff("--check", ok=False))
+        self.repo = first
+        self.assertEqual(named, self.diff("--check"))
+
+    def test_an_existing_pin_survives_leaving_the_workspace(self):
+        first = self.repo
+        named = self.diff("--base", "develop")
+        self.repo = self.outer
+        self.assertIn(str(first), self.review("SubagentStart", "reader"))
+        self.repo = make_repo(self.tmp, "elsewhere")
+        self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + named)
+        self.repo = first
+        self.assertEqual(named, self.diff("--check"))
+        self.assertFalse(workspace._review_path("office\0reader").exists())
+
     def test_unrelated_checkout_gets_its_own_brief_after_a_project_switch(self):
         first = self.repo
         self.diff("--base", "develop")
@@ -132,6 +163,35 @@ class TestTarget(corp.CorpCase):
         self.assertTrue(self.diff("--base", "develop"))
         self.repo = self.outer
         self.assertIn(str(ctx.worktree_root), self.review("SubagentStart", "retry"))
+
+    def test_unwritable_lock_directory_cannot_leave_an_old_selection_active(self):
+        first = self.repo
+        self.diff("--base", "develop")
+        second = self.outer / "second"
+        git(["clone", "-q", str(first), str(second)], first)
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD^"], second)
+        self.repo = second
+        ctx = self.ctx()
+        record = mergecheck._record_here(ctx, "develop")
+        patch = mergecheck.patch_of(ctx, record, ctx.head)
+        with mock.patch.object(store, "file_lock", side_effect=PermissionError), self.assertRaises(
+                workspace.ReviewUnavailable):
+            workspace.register_review(ctx, patch, record, True)
+        self.repo = self.outer
+        self.assertNotIn(str(first), self.review("SubagentStart", "reader"))
+
+    def test_retiring_a_selection_never_truncates_a_linked_file(self):
+        target = self.tmp / "unrelated"
+        target.write_text("unchanged")
+        alias = self.tmp / "alias"
+        os.link(target, alias)
+        workspace._retire_selection(alias)
+        self.assertEqual(target.read_text(), "unchanged")
+        alias.unlink()
+        if os.name != "nt":
+            alias.symlink_to(target)
+            workspace._retire_selection(alias)
+            self.assertEqual(target.read_text(), "unchanged")
 
     def test_unwritable_selection_does_not_advertise_or_register_a_diff(self):
         path = workspace._review_path("office")
