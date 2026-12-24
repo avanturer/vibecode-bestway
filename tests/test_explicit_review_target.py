@@ -163,9 +163,21 @@ class TestTarget(corp.CorpCase):
         git(["switch", "-qc", "local"], self.repo)
         self.change("local")
         named = self.diff()
-        brief = self.review("SubagentStart", "reader")
-        self.assertIn(named, brief)
-        self.assertNotIn(str(first), brief)
+        current = self.repo
+        for failure in ("none", "missing base", "registration"):
+            with self.subTest(failure=failure):
+                self.repo = first
+                if failure == "missing base":
+                    self.diff("--base", "missing", ok=False)
+                if failure == "registration":
+                    state = mergecheck._reviews_file(self.ctx(), "topic")
+                    state.unlink()
+                    state.mkdir()
+                    self.diff("--base", "develop", ok=False)
+                self.repo = current
+                brief = self.review("SubagentStart", failure)
+                self.assertIn(named, brief)
+                self.assertNotIn(str(first), brief)
 
     def test_read_only_lookup_of_registered_diff_does_not_rewrite_the_selection(self):
         named = self.diff("--base", "develop")
@@ -260,10 +272,11 @@ class TestTarget(corp.CorpCase):
 
     def test_missing_binding_or_a_second_stop_cannot_revive_a_stale_review(self):
         named = self.diff("--base", "develop")
-        self.review("SubagentStart", "reader")
-        workspace._review_path("office\0reader").unlink()
-        self.finish("reader", 0)
-        self.assertIn("verdict", self.diff("--check", ok=False))
+        for agent, verdict_id in (("reader", self.issued), ("legacy", named)):
+            self.review("SubagentStart", agent)
+            workspace._review_path("office\0" + agent).unlink()
+            self.review("SubagentStop", agent, "VERDICT: 0 blocking on " + verdict_id)
+            self.assertIn("verdict", self.diff("--check", ok=False))
 
     def test_failed_registration_retires_the_previous_clone(self):
         first = self.repo

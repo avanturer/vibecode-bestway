@@ -123,7 +123,7 @@ def _register_selection(ctx, patch: str, record: dict, path: Path, root: Path, s
     current = store.read_json(path)
     if not select and (not isinstance(current, dict) or current.get("tree") != str(ctx.worktree_root)):
         return mergecheck.note_the_diff(ctx, patch, record=record), ""
-    store.write_json(path, {})
+    store.write_json(path, {"workspace": str(root)})
     if not patch or not mergecheck.note_the_diff(ctx, patch, record=record):
         return False, ""
     if not mergecheck._registered(ctx, patch, "", record):
@@ -173,10 +173,12 @@ def _follows_selection(cwd: str, path: Path, selection) -> bool:
         return False
     if selection is None and not hostos.is_file(path):
         return _local_review(cwd)
-    if not isinstance(selection, dict) or not selection.get("id"):
+    if not isinstance(selection, dict):
         raise ReviewUnavailable
     if selection.get("workspace") != str(root):
         return _local_review(cwd)
+    if not selection.get("id"):
+        raise ReviewUnavailable
     common = hookio.common_dir_of(cwd)
     if common and str(common) != selection.get("common"):
         raise ReviewUnavailable
