@@ -758,6 +758,25 @@ def _hand_over_findings(ctx: GitContext, branch: str, since: _Since | None) -> s
     return str(path)
 
 
+def _corp_codex(ctx: GitContext) -> bool:
+    from . import hookio
+
+    return hookio.codex() and config.profile(ctx) == config.CORP
+
+
+def _without_diff(ctx: GitContext, agent_id: str, selection, record: dict) -> str:
+    """A reviewer can start on clean trunk before it names a sibling worktree's diff."""
+    if agent_id and selection is None and _corp_codex(ctx) and not record.get("error"):
+        try:
+            with store.guarded_json(_reviews_file(ctx, ctx.branch), default={}) as box:
+                held = box[0] if isinstance(box[0], dict) else {}
+                agents = [a for a in held.get("unassigned", []) if a != agent_id]
+                box[0] = {**held, "unassigned": (agents + [agent_id])[-REVIEWS_KEPT:]}
+        except (store.LockTimeout, OSError):
+            return "Could not register this reviewer. Restore access and start a fresh Git review."
+    return record.get("error", "")
+
+
 def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "", *, selection=None) -> str:
     """Record that an `independent-reviewer` started in this tree on the diff its branch's pull
     request has now: under that diff's id, the branch, the head and the agent. Called at
@@ -767,13 +786,15 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "", *, selec
     Returns what its brief opens with: the id of the diff, which its verdict names when it read
     that diff (`_named_line`), and after a review of the branch came back, what that one read and
     found, and whether this one reads only what changed since (`_review_brief`)."""
-    if agent_type.rsplit(":", 1)[-1] != REVIEWER or not ctx.branch:
+    if agent_type.rsplit(":", 1)[-1] != REVIEWER:
         return ""
+    if not ctx.branch:
+        return _without_diff(ctx, agent_id, selection, {})
     # At the tree's own HEAD, which is what the agent reads; the pushed copy may be behind it.
     record = _record_here(ctx)
     patch = patch_of(ctx, record, ctx.head)
     if not patch:
-        return record.get("error", "")
+        return _without_diff(ctx, agent_id, selection, record)
     if selection is not None and (selection.get("comparison") != _comparison(ctx, record)
                                   or selection.get("patch") != patch
                                   or not _registered(ctx, patch, "", record)):
@@ -1048,11 +1069,11 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0, 
 def _matches_selection(ctx, began: dict, patch: str, agent_id: str, selection) -> bool:
     """A missing pin must not let a late stop or transcript replay fall back to cwd."""
     if selection is None:
-        from . import hookio
-
-        if hookio.codex() and config.profile(ctx) == config.CORP and agent_id not in began.get("agents", []):
+        if agent_id in began.get("pinned", []):
             return False
-        return agent_id not in began.get("pinned", [])
+        if agent_id in began.get("agents", []) or not _corp_codex(ctx):
+            return True
+        return not began.get("comparison") and agent_id in _reviewers(ctx, ordinary=True)
     comparison = _comparison(ctx, _record_here(ctx))
     return (bool(comparison) and selection.get("patch") == patch
             and selection.get("comparison") == began.get("comparison") == comparison)
@@ -1096,17 +1117,28 @@ def _diff_named(ctx: GitContext, named: str, agent_id: str) -> tuple[str, str, d
     return candidates[0] if len(candidates) == 1 else ("", "", {})
 
 
-def _starts(ctx: GitContext):
+def _review_files(ctx: GitContext):
     folder = store.tier_b(ctx, REVIEWS_DIR)
     for path in sorted(folder.glob("*.json")) if hostos.is_dir(folder) else []:
         held = store.read_json(path)
         if isinstance(held, dict):
-            yield from _kept(held, STARTED).items()
+            yield held
 
 
-def _reviewers(ctx: GitContext) -> frozenset[str]:
-    """The ids of every `independent-reviewer` a brief here was handed to."""
-    return frozenset(str(agent) for _, row in _starts(ctx) for agent in row.get("agents") or [])
+def _starts(ctx: GitContext):
+    for held in _review_files(ctx):
+        yield from _kept(held, STARTED).items()
+
+
+def _reviewers(ctx: GitContext, *, ordinary=False) -> frozenset[str]:
+    """Reviewer starts in this clone. An explicit comparison cannot endorse a sibling diff."""
+    agents = set()
+    for held in _review_files(ctx):
+        agents.update(held.get("unassigned") or [])
+        for row in _kept(held, STARTED).values():
+            if not ordinary or not row.get("comparison"):
+                agents.update(str(agent) for agent in row.get("agents") or [])
+    return frozenset(agents)
 
 
 def hear_the_reviews(ctx: GitContext, transcript_path: str) -> int:

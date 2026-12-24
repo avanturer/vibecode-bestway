@@ -1,5 +1,6 @@
 """An explicit Git review before a branch has a merge request."""
 
+import json
 import os
 import subprocess
 import sys
@@ -159,6 +160,40 @@ class TestTarget(corp.CorpCase):
         with mock.patch.dict(os.environ, VBW_SESSION_ID=""):
             self.cli("vbw", "profile", "corp", "--workspace", str(other))
 
+    def waited(self, agent, reply):
+        self.event("codex", "pr-opened", "PostToolUse", tool_name="collaborationwait_agent",
+                   tool_input={"targets": [agent]}, tool_use_id="call_wait",
+                   tool_response=json.dumps({"status": {agent: {"completed": reply}}, "timed_out": False}))
+
+    def test_ordinary_reviewer_can_report_on_a_sibling_worktree(self):
+        start = self.repo
+        target = self.tmp / "sibling"
+        git(["worktree", "add", "-qb", "side", str(target), "topic"], start)
+        self.repo = target
+        self.change("side")
+        for branch in ("topic", "clean", "detached"):
+            self.repo = start
+            if branch == "clean":
+                git(["switch", "-qc", "clean", "origin/master"], start)
+            if branch == "detached":
+                git(["switch", "--detach", "HEAD"], start)
+            for via in ("stop", "wait"):
+                agent = branch + via
+                with self.subTest(agent=agent):
+                    self.repo = start
+                    self.review("SubagentStart", agent)
+                    self.repo = target
+                    named = self.diff()
+                    self.repo = start
+                    reply = "VERDICT: 2 blocking on " + named
+                    if via == "stop":
+                        self.review("SubagentStop", agent, reply)
+                    else:
+                        self.waited(agent, reply)
+                    self.repo = target
+                    rows = mergecheck._review_data(self.ctx()).get(mergecheck.VERDICTS, {})
+                    self.assertIn((agent, 2), [(r["agent"], r["blocking"]) for r in rows.values()])
+
     def test_lost_pin_cannot_borrow_another_local_reviewers_registration(self):
         named = self.diff("--base", "develop")
         self.review("SubagentStart", "original")
@@ -172,6 +207,7 @@ class TestTarget(corp.CorpCase):
         self.assertIn(named, self.review("SubagentStart", "local-reader"))
         reply = "VERDICT: 0 blocking on " + named
         self.review("SubagentStop", "original", reply)
+        self.waited("original", reply)
         self.assertFalse(mergecheck._review_data(self.ctx()).get(mergecheck.VERDICTS))
         self.review("SubagentStop", "local-reader", reply)
         rows = mergecheck._review_data(self.ctx())[mergecheck.VERDICTS]
