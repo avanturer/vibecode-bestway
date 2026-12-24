@@ -94,12 +94,6 @@ class ReviewUnavailable(Exception):
     """The selected comparison cannot safely be used for a Git verdict."""
 
 
-def _receipt(path: Path) -> Path:
-    """Keep only an opaque selection ID outside the workspace store, which can go read-only."""
-    cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
-    return Path(cache) / "vibecode-bestway" / "review-selections" / path.name
-
-
 def _review_location(ctx, explicit: bool):
     chat = os.environ.get(hookio.SESSION_ENV) or os.environ.get("CODEX_THREAD_ID")
     tree = str(ctx.worktree_root)
@@ -107,53 +101,40 @@ def _review_location(ctx, explicit: bool):
     return (_review_path(chat), root) if root else (None, None)
 
 
-def register_review(ctx, patch: str, record: dict, select: bool) -> bool:
-    """Only advertise a comparison once its registration and selection agree."""
+def register_review(ctx, patch: str, record: dict, select: bool) -> tuple[bool, str]:
+    """The lead receives a verdict ID only on a successful linked selection."""
     from . import mergecheck
 
     path, root = _review_location(ctx, select or bool(record.get("base_sha")))
-    if not path:
-        return mergecheck.note_the_diff(ctx, patch, record=record)
+    if not root:
+        return mergecheck.note_the_diff(ctx, patch, record=record), ""
     if not select and mergecheck._registered(ctx, patch, "", record):
-        return True
+        return True, ""
     try:
-        with store.file_lock(_receipt(path).with_suffix(".lock")):
+        with store.file_lock(path.with_suffix(".lock")):
             return _register_selection(ctx, patch, record, path, root, select)
-    except OSError as exc:
-        # If the receipt store itself failed, retire the choice in the other store.
-        try:
-            store.write_json(path, {})
-        except OSError as storage_error:
-            raise ReviewUnavailable from storage_error
-        raise ReviewUnavailable from exc
-    except store.LockTimeout as exc:
+    except (OSError, store.LockTimeout) as exc:
         raise ReviewUnavailable from exc
 
 
-def _register_selection(ctx, patch: str, record: dict, path: Path, root: Path, select: bool) -> bool:
+def _register_selection(ctx, patch: str, record: dict, path: Path, root: Path, select: bool) -> tuple[bool, str]:
     from . import mergecheck
 
     current = store.read_json(path)
     if not select and (not isinstance(current, dict) or current.get("tree") != str(ctx.worktree_root)):
-        return mergecheck.note_the_diff(ctx, patch, record=record)
-    # Retire the earlier selection even for an unavailable base or a read-only directory.
-    receipt = _receipt(path)
-    store.write_json(receipt, None)
+        return mergecheck.note_the_diff(ctx, patch, record=record), ""
     store.write_json(path, {})
     if not patch or not mergecheck.note_the_diff(ctx, patch, record=record):
-        return False
+        return False, ""
     if not mergecheck._registered(ctx, patch, "", record):
-        return False
+        return False, ""
     selection = {"tree": str(ctx.worktree_root), "common": str(ctx.common_dir), "patch": patch,
                  "workspace": str(root), "comparison": mergecheck._comparison(ctx, record),
                  "id": uuid.uuid4().hex}
     store.write_json(path, selection)
     if store.read_json(path) != selection:
         raise ReviewUnavailable
-    store.write_json(receipt, selection["id"])
-    if store.read_json(receipt) != selection["id"]:
-        raise ReviewUnavailable
-    return True
+    return True, selection["id"]
 
 
 def review_context(event: hookio.HookEvent):
@@ -187,24 +168,32 @@ def _pinned_review(cwd: str, chat: str, agent: str, ending: bool):
 
 
 def _follows_selection(cwd: str, path: Path, selection) -> bool:
-    # Only a start inside the selected workspace follows its explicit choice.
-    # A stop belongs to the original reviewer even if the chat has moved.
-    if selection is None and not any(hostos.is_file(p) for p in (path, _receipt(path))):
-        return False
     root = active(cwd)
     if not root or not corporate(cwd):
         return False
-    if not isinstance(selection, dict):
+    if selection is None and not hostos.is_file(path):
+        return _local_review(cwd)
+    if not isinstance(selection, dict) or not selection.get("id"):
         raise ReviewUnavailable
-    if selection.get("workspace") not in (None, str(root)):
-        return False
-    if not selection.get("id") or store.read_json(_receipt(path)) != selection["id"]:
+    if selection.get("workspace") != str(root):
+        return _local_review(cwd)
+    common = hookio.common_dir_of(cwd)
+    if common and str(common) != selection.get("common"):
         raise ReviewUnavailable
     return True
 
 
+def _local_review(cwd: str) -> bool:
+    """An explicit target needs this chat's selection before the reviewer starts."""
+    from . import mergecheck
+
+    if hookio.common_dir_of(cwd) and mergecheck._review_data(hookio.repo(cwd)).get("target"):
+        raise ReviewUnavailable
+    return False
+
+
 def _selected_checkout(selection):
-    if not isinstance(selection, dict) or not isinstance(selection.get("tree"), str):
+    if not isinstance(selection, dict) or not isinstance(selection.get("tree"), str) or not selection.get("id"):
         raise ReviewUnavailable
     tree = selection["tree"]
     root = active(tree)

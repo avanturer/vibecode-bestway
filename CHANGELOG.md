@@ -4,6 +4,8 @@
 
 - In linked corp workspaces, switching clones during a Codex review could
   lose the verdict. Reviewers now follow their original checkout and comparison.
+  The lead passes the REVIEW-ID printed by a successful `vbw diff-id --base BRANCH`
+  to the reviewer for the verdict. The stable patch ID on stdout stays unchanged.
   If selection storage fails, `vbw diff-id` reports how to recover.
 - Corp can prepare a one-use approval code with `pre-tool --preview` without
   attempting the action. Both native Codex Up Next names work without a

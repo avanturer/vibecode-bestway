@@ -782,7 +782,8 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "", *, selec
         return ("Could not register this reviewer. Report the blocker without a verdict. "
                 "After restoring access, verify `vbw diff-id` and start a fresh reviewer.")
     since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
-    brief = "\n\n".join(filter(None, (_named_line(patch, str(ctx.worktree_root)), _review_brief(
+    line = _named_line(patch, str(ctx.worktree_root), linked=selection is not None)
+    brief = "\n\n".join(filter(None, (line, _review_brief(
         since, _hand_over_findings(ctx, ctx.branch, since)))))
     if record.get("base_sha"):
         brief = comparison_line(ctx, record, patch) + "\n" + brief
@@ -840,10 +841,13 @@ def _registered(ctx: GitContext, patch: str, agent_id: str, record=None) -> bool
             and isinstance(agents, list) and (not agent_id or agent_id in agents))
 
 
-def _named_line(patch: str, tree: str) -> str:
+def _named_line(patch: str, tree: str, *, linked: bool = False) -> str:
     """What a reviewer's brief says of the diff it is started on, within `_NAMED_CHARS`: whose
     diff it is, by the tree's path, since a reviewer whose task names another tree is started in
     this one all the same and took "this tree" for the one it was sent to (#495)."""
+    if linked:
+        return ("Linked Git review. Use only the REVIEW-ID supplied by the lead for this checkout, "
+                "base and HEAD as the verdict ID. Missing or mismatched assignment? Stop without a Git verdict.")
     return (f"The current diff of this tree: `{patch[:8]}`, the diff of {tree}. End with "
             f"`VERDICT: <n> blocking on {patch[:8]}` only where you read that diff. Sent to read "
             "another tree, run `vbw diff-id` in that tree and end with the id it prints "
@@ -1001,7 +1005,7 @@ def _last(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
 # What the reviewer came back with (#426).
 
 
-def _verdict_line(text: str) -> tuple[int | None, str]:
+def _verdict_line(text: str, selection=None) -> tuple[int | None, str]:
     """The count of a reply's last verdict line and the diff id it names, lowercase; "" for none."""
     found, named, fenced = None, "", False
     for line in (text or "").splitlines():
@@ -1011,6 +1015,8 @@ def _verdict_line(text: str) -> tuple[int | None, str]:
         verdict = None if fenced else _VERDICT.match(line)
         if verdict:
             found, named = int(verdict.group(1)), (verdict.group(2) or "").lower()
+    if selection is not None:
+        named = selection["patch"] if named and named == selection.get("id") else ""
     return found, named
 
 
@@ -1022,7 +1028,7 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0, 
     the one that diff was started on, wherever the reply is heard or the reviewer was started. A
     plan or design review names none, and is nothing here. Heard twice, from its result and again
     from the transcript, it is recorded once; each verdict is its own row, by agent and diff."""
-    blocking, named = _verdict_line(reply)
+    blocking, named = _verdict_line(reply, selection)
     if blocking is None or not named or not agent_id:
         return False
     branch, patch, began = _diff_named(ctx, named, agent_id)

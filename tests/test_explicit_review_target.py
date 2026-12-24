@@ -23,6 +23,8 @@ class TestTarget(corp.CorpCase):
         git(["update-ref", "refs/remotes/origin/develop", "HEAD"], self.repo)
         git(["switch", "-qc", "topic"], self.repo)
         self.change("mine")
+        self.issued = ""
+        self.assignments = {}
 
     def change(self, name):
         (self.repo / name).write_text(name + "\n")
@@ -33,9 +35,21 @@ class TestTarget(corp.CorpCase):
         p = subprocess.run([sys.executable, str(BIN / "vbw"), "diff-id", *args], cwd=self.repo,
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(p.returncode, 0 if ok else 1, p.stderr)
+        ids = [line.split()[-1] for line in p.stderr.splitlines() if line.startswith("REVIEW-ID ")]
+        if "--check" not in args and ("--base" in args or ids):
+            self.issued = ids[0] if ids else ""
+        if not ok:
+            self.assertFalse(ids)
         return p.stdout.strip() if ok else p.stderr
 
+    def finish(self, agent, blocking):
+        assigned = self.assignments[agent]
+        self.assertTrue(assigned)
+        self.review("SubagentStop", agent, f"VERDICT: {blocking} blocking on {assigned}")
+
     def review(self, name, agent, message=""):
+        if name == "SubagentStart":
+            self.assignments[agent] = self.issued
         return self.event("codex", "subagent-brief", name, agent_type="independent-reviewer",
                           agent_id=agent, last_assistant_message=message).get("additionalContext", "")
 
@@ -57,7 +71,7 @@ class TestTarget(corp.CorpCase):
         self.assertIn("verdict", self.diff("--check", ok=False))
         self.assertIn("verdict", self.call("codex", "git push origin topic")["permissionDecisionReason"])
         self.repo = self.outer
-        self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + actual)
+        self.finish("reader", 0)
         self.repo = branch
         self.assertEqual(actual, self.diff("--check"))
         command = "git push origin HEAD"
@@ -78,12 +92,12 @@ class TestTarget(corp.CorpCase):
             self.repo = self.outer
             self.assertIn(str(tree), self.review("SubagentStart", agent))
         self.repo = second
-        self.review("SubagentStop", "one", "VERDICT: 0 blocking on " + named)
+        self.finish("one", 0)
         self.assertIn("verdict", self.diff("--check", ok=False))
         self.repo = first
         self.assertEqual(named, self.diff("--check"))
         self.repo = self.outer
-        self.review("SubagentStop", "two", "VERDICT: 1 blocking on " + named)
+        self.finish("two", 1)
         self.repo = second
         self.assertIn("blocking", self.diff("--check", ok=False))
 
@@ -98,15 +112,19 @@ class TestTarget(corp.CorpCase):
         self.assertEqual(named, self.diff("--base", "develop"))
         return first, second, named
 
-    def test_start_from_a_sibling_clone_uses_the_explicit_selection_even_on_identical_patches(self):
+    def test_conflicting_clone_cannot_claim_an_identical_patch(self):
         first, second, named = self.identical_clones()
         self.repo = second
+        conflict = self.review("SubagentStart", "conflict")
+        self.assertNotIn(str(first), conflict)
+        self.assertIn("selection unavailable", conflict)
+        self.repo = self.outer
         brief = self.review("SubagentStart", "reader")
         self.assertIn(str(first), brief)
         self.repo = first
         self.assertEqual(named, self.diff())
         self.repo = second
-        self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + named)
+        self.finish("reader", 0)
         self.assertIn("verdict", self.diff("--check", ok=False))
         self.repo = first
         self.assertEqual(named, self.diff("--check"))
@@ -117,7 +135,7 @@ class TestTarget(corp.CorpCase):
         self.repo = self.outer
         self.assertIn(str(first), self.review("SubagentStart", "reader"))
         self.repo = make_repo(self.tmp, "elsewhere")
-        self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + named)
+        self.finish("reader", 0)
         self.repo = first
         self.assertEqual(named, self.diff("--check"))
         self.assertFalse(workspace._review_path("office\0reader").exists())
@@ -128,6 +146,22 @@ class TestTarget(corp.CorpCase):
         self.repo = make_repo(self.tmp, "elsewhere")
         git(["switch", "-qc", "another"], self.repo)
         self.change("another")
+        named = self.diff()
+        brief = self.review("SubagentStart", "reader")
+        self.assertIn(named, brief)
+        self.assertNotIn(str(first), brief)
+
+    def test_switch_to_another_corp_workspace_keeps_its_local_brief(self):
+        first = self.repo
+        self.diff("--base", "develop")
+        other = self.tmp / "other workspace"
+        other.mkdir()
+        (other / "AGENTS.md").write_text("different project")
+        self.repo = make_repo(other)
+        with mock.patch.dict(os.environ, VBW_SESSION_ID=""):
+            self.cli("vbw", "profile", "corp", "--workspace", str(other))
+        git(["switch", "-qc", "local"], self.repo)
+        self.change("local")
         named = self.diff()
         brief = self.review("SubagentStart", "reader")
         self.assertIn(named, brief)
@@ -169,11 +203,31 @@ class TestTarget(corp.CorpCase):
                 p.chmod(mode)
         self.check_failed_selection(first, second, named)
 
-    def test_a_missing_confirmation_cannot_certify_an_older_selection(self):
+    def test_only_the_selection_passed_by_the_lead_can_certify_this_launch(self):
         first, second, named = self.identical_clones()
-        workspace._receipt(workspace._review_path("office")).unlink()
+        prior = self.issued
         self.repo = second
-        self.check_failed_selection(first, second, named)
+        self.assertEqual(named, self.diff("--base", "develop"))
+        self.assertNotEqual(prior, self.issued)
+        self.repo = self.outer
+        for agent, invalid in (("bare", named), ("other", prior)):
+            brief = self.review("SubagentStart", agent)
+            self.assertIn("REVIEW-ID", brief)
+            self.assertNotIn(self.issued, brief)
+            self.review("SubagentStop", agent, "VERDICT: 0 blocking on " + invalid)
+        for self.repo in (first, second):
+            self.assertIn("verdict", self.diff("--check", ok=False))
+
+    def test_review_selection_ignores_shell_cache_location(self):
+        with mock.patch.dict(os.environ, XDG_CACHE_HOME=".cache"):
+            named = self.diff("--base", "develop")
+        self.assertEqual("", git(["status", "--porcelain"], self.repo))
+        tree = self.repo
+        self.repo = self.outer
+        self.assertIn(str(tree), self.review("SubagentStart", "reader"))
+        self.finish("reader", 0)
+        self.repo = tree
+        self.assertEqual(named, self.diff("--check"))
 
     def test_a_missing_selection_cannot_use_the_callers_clone_with_the_same_patch(self):
         first, second, named = self.identical_clones()
@@ -190,7 +244,7 @@ class TestTarget(corp.CorpCase):
         self.assertIn("selection unavailable", brief)
         self.assertEqual(named, self.diff("--base", "develop"))
         self.assertIn(str(second), self.review("SubagentStart", "retry"))
-        self.review("SubagentStop", "retry", "VERDICT: 0 blocking on " + named)
+        self.finish("retry", 0)
         self.assertEqual(named, self.diff("--check"))
 
     def test_unwritable_selection_does_not_advertise_or_register_a_diff(self):
@@ -208,7 +262,7 @@ class TestTarget(corp.CorpCase):
         named = self.diff("--base", "develop")
         self.review("SubagentStart", "reader")
         workspace._review_path("office\0reader").unlink()
-        self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + named)
+        self.finish("reader", 0)
         self.assertIn("verdict", self.diff("--check", ok=False))
 
     def test_failed_registration_retires_the_previous_clone(self):
@@ -230,7 +284,7 @@ class TestTarget(corp.CorpCase):
         before = git(["rev-parse", "origin/develop"], self.repo)
         self.review("SubagentStart", "reader")
         git(["update-ref", "refs/remotes/origin/develop", "HEAD^^"], self.repo)
-        self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + named)
+        self.finish("reader", 0)
         git(["update-ref", "refs/remotes/origin/develop", before], self.repo)
         self.assertIn("verdict", self.diff("--check", ok=False))
 
@@ -241,7 +295,7 @@ class TestTarget(corp.CorpCase):
         named = self.diff("--base", "develop")
         self.repo = self.outer
         self.assertIn(named, self.review("SubagentStart", "one"))
-        self.review("SubagentStop", "one", "VERDICT: 0 blocking on " + named)
+        self.finish("one", 0)
         self.repo = path
         self.assertEqual(named, self.diff("--check"))
         other = self.outer / "other"
@@ -249,13 +303,13 @@ class TestTarget(corp.CorpCase):
         self.repo = other
         git(["update-ref", "refs/remotes/origin/develop", "HEAD^"], other)
         self.assertEqual(named, self.diff("--base", "develop"))
-        self.review("SubagentStop", "one", "VERDICT: 0 blocking on " + named)
+        self.finish("one", 0)
         self.assertIn("verdict", self.diff("--check", ok=False))
 
     def test_another_target_or_source_cannot_use_the_same_verdict(self):
         named = self.diff("--base", "develop")
         self.review("SubagentStart", "reviewer")
-        self.review("SubagentStop", "reviewer", "VERDICT: 0 blocking on " + named)
+        self.finish("reviewer", 0)
         git(["update-ref", "refs/remotes/origin/other", "HEAD^"], self.repo)
         self.assertIn("base", self.diff("--check", "--base", "other", ok=False))
         self.assertEqual(named, self.diff("--check", "--base", "develop"))
@@ -271,14 +325,14 @@ class TestTarget(corp.CorpCase):
     def test_same_patch_after_target_advanced_requires_review_again(self):
         named = self.diff("--base", "develop")
         self.review("SubagentStart", "first")
-        self.review("SubagentStop", "first", "VERDICT: 0 blocking on " + named)
+        self.finish("first", 0)
         old = git(["rev-parse", "HEAD^"], self.repo)
         advanced = git(["commit-tree", "HEAD^^{tree}", "-p", old, "-m", "team change"], self.repo)
         git(["update-ref", "refs/remotes/origin/develop", advanced], self.repo)
         self.assertEqual(named, self.diff())
         self.assertIn("base", self.diff("--check", ok=False))
         self.review("SubagentStart", "next")
-        self.review("SubagentStop", "next", "VERDICT: 1 blocking on " + named)
+        self.finish("next", 1)
         self.assertIn("blocking", self.diff("--check", ok=False))
 
     def test_stop_publication_from_a_different_branch_or_client(self):
@@ -296,7 +350,7 @@ class TestTarget(corp.CorpCase):
     def test_review_cannot_publish_another_diff_or_skip_new_files(self):
         named = self.diff("--base", "develop")
         self.review("SubagentStart", "reviewer")
-        self.review("SubagentStop", "reviewer", "VERDICT: 0 blocking on " + named)
+        self.finish("reviewer", 0)
         git(["update-ref", "refs/remotes/origin/topic", "HEAD^"], self.repo)
         self.assertIn("origin/topic", self.call("codex", "glab mr create -b develop")["permissionDecisionReason"])
         git(["update-ref", "refs/remotes/origin/topic", "HEAD"], self.repo)
@@ -316,7 +370,7 @@ class TestTarget(corp.CorpCase):
     def test_publish_only_the_explicit_push_or_mr(self):
         named = self.diff("--base", "develop")
         self.review("SubagentStart", "reviewer")
-        self.review("SubagentStop", "reviewer", "VERDICT: 0 blocking on " + named)
+        self.finish("reviewer", 0)
         git(["update-ref", "refs/remotes/origin/topic", "HEAD"], self.repo)
         for command in (
             "git -c push.pushOption=merge_request.create push origin HEAD",
@@ -340,7 +394,7 @@ class TestTarget(corp.CorpCase):
     def test_config_cannot_redirect_a_reviewed_push_or_add_tags_after_consent(self):
         named = self.diff("--base", "develop")
         self.review("SubagentStart", "reviewer")
-        self.review("SubagentStop", "reviewer", "VERDICT: 0 blocking on " + named)
+        self.finish("reviewer", 0)
         git(["config", "remote.origin.push", "refs/heads/topic:refs/heads/master"], self.repo)
         for ref in ("topic", "refs/heads/topic"):
             with self.subTest(ref=ref):

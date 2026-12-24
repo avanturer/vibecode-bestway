@@ -588,7 +588,7 @@ def cmd_diff_id(ctx, base: str, check: bool) -> int:
     patch, reason = mergecheck.patch_result(ctx, record, ctx.head)
     if not check:
         try:
-            registered = workspace.register_review(ctx, patch, record, bool(base))
+            registered, review_id = workspace.register_review(ctx, patch, record, bool(base))
         except workspace.ReviewUnavailable:
             print("Cannot save the review selection. Check private workspace storage and permissions, "
                   "then rerun vbw diff-id --base BRANCH before starting review.", file=sys.stderr)
@@ -607,6 +607,8 @@ def cmd_diff_id(ctx, base: str, check: bool) -> int:
             return 1
     if record.get("base_sha"):
         print(mergecheck.comparison_line(ctx, record, patch), file=sys.stderr)
+    if not check and review_id:
+        print(f"REVIEW-ID {review_id}", file=sys.stderr)
     print(patch[:8])
     return 0
 

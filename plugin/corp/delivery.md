@@ -123,7 +123,10 @@ remain. Do available checks yourself. Preserve personal review and approval.
   before requesting +commit.
 - Before push, verify the team's actual target (and live MR
   if open), fetch it and run `vbw diff-id --base BRANCH` in the committed checkout.
-  Pass that tree, base SHA, HEAD and diff ID to a fresh independent Git reviewer.
+  Pass that tree, base SHA, HEAD and patch ID to a fresh independent Git reviewer.
+  In a linked Codex workspace include the REVIEW-ID from this successful selection
+  as the verdict ID. On failure stop and repeat the selection after recovery.
+  Never reuse a previous ID or substitute a patch from another checkout.
   Run `vbw diff-id --check --base BRANCH` there before publication. Stop on a gap
   or mismatch. Push with `git push origin HEAD`. Verify the remote source equals
   that HEAD and use `glab mr create --target-branch BRANCH` in the same checkout.

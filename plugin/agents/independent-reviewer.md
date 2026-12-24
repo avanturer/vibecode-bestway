@@ -121,6 +121,9 @@ tree it names. Sent to read another tree, run `vbw diff-id` in that tree and nam
 prints instead. Write the id only when you read that diff; a review of a plan or a design writes `VERDICT: <n> blocking`
 with no id, and counts for no merge.
 
+For a linked Codex Git selection, first match the assigned tree, base, HEAD and patch.
+Use the lead's REVIEW-ID for <id> in the verdict. Never substitute a patch ID or a
+value from a file. If the assignment is missing or differs, give no Git verdict.
 If a required check remains unverified, name the gap and withhold any clean verdict.
 Outside Git report the result without a diff id. For a reviewed Git diff with all required
 checks verified and no findings, say `VERDICT: 0 blocking on <id>` and stop.
