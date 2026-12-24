@@ -64,6 +64,8 @@ def _claim(event: hookio.HookEvent, action: str, word: str, *, corporate: bool) 
         record = store.read_json(path)
         if _fresh(record) and record.get("action") == action:
             if record.get("approved") is True:
+                if event.event_name == "ApprovalPreview":
+                    hookio.deny_tool("This exact action is already approved. Preview spent no approval.")
                 hostos.unlink(path)
                 return ""
             if corporate and record.get("code"):
@@ -758,7 +760,7 @@ def _thread_update(event: hookio.HookEvent) -> bool:
     if not hookio.codex():
         return False
     fields = event.tool_input.keys()
-    if event.tool_name == "codex_app__update_up_next":
+    if event.tool_name in ("codex_app__update_up_next", "mcp__codex_app__update_up_next"):
         return "status" in fields and fields <= {"status", "history_summary", "result_ready"}
     if event.tool_name == "goals__create_goal":
         return "objective" in fields and fields <= {"objective", "token_budget"}
@@ -789,6 +791,15 @@ def _corp_actions(event: hookio.HookEvent, commands: list) -> list:
     if any(_has_credit(argv, event.tool_input) for argv, _ in actions):
         hookio.deny_tool("Remove co-author or assistant attribution from the proposed text before approval.")
     return actions
+
+
+def preview(event: hookio.HookEvent, promotes, cwd: str, chat: str) -> None:
+    """Ask the same gate for a code without dispatching a tool or accepting a grant."""
+    if not chat or set(event.raw) != {"tool_name", "tool_input"} or not isinstance(event.raw["tool_input"], dict):
+        hookio.deny_tool("Preview requires a live session and only tool_name and tool_input.")
+    proposed = hookio.HookEvent(dict(event.raw, cwd=cwd, session_id=chat, hook_event_name="ApprovalPreview"))
+    guard(proposed, promotes)
+    hookio.deny_tool("No publication code issued. Check scope and authority. Nothing ran.")
 
 
 def guard(event: hookio.HookEvent, promotes) -> bool:

@@ -209,14 +209,14 @@ def at_its_end(event: hookio.HookEvent) -> None:
     from vibecode_bestway import config, sessions, worktree
 
     try:
-        ctx = hookio.repo(workspace.review_tree(event))
-    except hookio.NotApplicable:
+        ctx, selection = workspace.review_context(event)
+    except (hookio.NotApplicable, workspace.ReviewUnavailable):
         hookio.emit_silent()
     if not config.enforcing(ctx)[0]:
         hookio.emit_silent()
     reply = str(event.raw.get("last_assistant_message") or "")
     if event.agent_type == mergecheck.REVIEWER and reply:
-        mergecheck.heard_a_review(ctx, event.agent_id, reply)
+        mergecheck.heard_a_review(ctx, event.agent_id, reply, selection=selection)
     if event.agent_id:
         sessions.an_agent_ended(ctx, event.agent_id)
     if event.agent_id and config.load(ctx).remove_finished_trees:
@@ -229,7 +229,10 @@ def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
 
     Raises `NotApplicable` where the folder is no repository, which has neither."""
     try:
-        ctx = hookio.repo(workspace.review_tree(event))
+        ctx, selection = workspace.review_context(event)
+    except workspace.ReviewUnavailable:
+        return ("Git review selection unavailable. Verify storage and rerun vbw diff-id --base BRANCH "
+                "in the intended checkout before a Git review.", "")
     except FileNotFoundError as exc:
         # Without git the host still needs the role instructions.
         raise hookio.NotApplicable(str(exc)) from exc
@@ -238,7 +241,7 @@ def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
     # Under its id, which its verdict comes back under (#426). After a review of the branch came
     # back, it is told what that one read and found, first, where the fence cuts last (card 0036).
     scope = mergecheck.note_a_review(ctx, str(event.raw.get("agent_type") or ""),
-                                     str(event.raw.get("agent_id") or ""))
+                                     str(event.raw.get("agent_id") or ""), selection=selection)
 
     # Where it works, first: the fence cuts last. The chat's own identity names its card: under
     # Codex `event.session_id` is the agent's (`HookEvent.harness_id`).

@@ -17,8 +17,10 @@ team issues and delivery.md for commit and MR text. Run only safe local checks.
 Never start remote work. Report concrete blockers and unverified inputs. Only for a clean
 preflight, finish with `EXPERIMENT READY <digest>` computed as in experiments.md. For a
 pending candidate use the stricter outcome, clarity and overhead criteria in delivery.md.
-For a clean candidate or evidence review identify the checked version and scope in plain
-words. Stop there for these three tasks. Never issue a Git verdict for them.
+For a material claim either way, challenge its decisive assumption. Independently
+rebuild one number or counterexample from primary inputs. State what aggregates or
+mocks leave unverified. Identify the checked version and scope in plain words.
+Stop there for these three tasks. Never issue a Git verdict for them.
 
 ## What you are given
 
@@ -119,6 +121,9 @@ tree it names. Sent to read another tree, run `vbw diff-id` in that tree and nam
 prints instead. Write the id only when you read that diff; a review of a plan or a design writes `VERDICT: <n> blocking`
 with no id, and counts for no merge.
 
+For a linked Codex Git selection, first match the assigned tree, base, HEAD and patch.
+Use the lead's REVIEW-ID for <id> in the verdict. Never substitute a patch ID or a
+value from a file. If the assignment is missing or differs, give no Git verdict.
 If a required check remains unverified, name the gap and withhold any clean verdict.
 Outside Git report the result without a diff id. For a reviewed Git diff with all required
 checks verified and no findings, say `VERDICT: 0 blocking on <id>` and stop.

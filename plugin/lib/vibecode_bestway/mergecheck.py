@@ -758,7 +758,37 @@ def _hand_over_findings(ctx: GitContext, branch: str, since: _Since | None) -> s
     return str(path)
 
 
-def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
+def _corp_codex(ctx: GitContext) -> bool:
+    from . import hookio
+
+    return hookio.codex() and config.profile(ctx) == config.CORP
+
+
+def _ordinary_start(ctx: GitContext, agent_id: str, pinned: bool) -> bool:
+    return bool(agent_id) and not pinned and _corp_codex(ctx)
+
+
+def _keep_ordinary(held: dict, agent_id: str) -> None:
+    """Another chat may replace the starting diff while this agent reviews a sibling tree.
+    Keep as many ordinary identities as the branch's retained starts can hold."""
+    agents = [a for a in held.get("ordinary", []) if isinstance(a, str) and a != agent_id]
+    held["ordinary"] = (agents + [agent_id])[-(REVIEWS_KEPT ** 2):]
+
+
+def _without_diff(ctx: GitContext, agent_id: str, selection, record: dict) -> str:
+    """A reviewer can start on clean trunk before it names a sibling worktree's diff."""
+    if not record.get("error") and _ordinary_start(ctx, agent_id, selection is not None):
+        try:
+            with store.guarded_json(_reviews_file(ctx, ctx.branch), default={}) as box:
+                held = box[0] if isinstance(box[0], dict) else {}
+                _keep_ordinary(held, agent_id)
+                box[0] = held
+        except (store.LockTimeout, OSError):
+            return "Could not register this reviewer. Restore access and start a fresh Git review."
+    return record.get("error", "")
+
+
+def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "", *, selection=None) -> str:
     """Record that an `independent-reviewer` started in this tree on the diff its branch's pull
     request has now: under that diff's id, the branch, the head and the agent. Called at
     SubagentStart, the one event that names the agent's kind, a reviewer spawned from a script
@@ -767,18 +797,25 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     Returns what its brief opens with: the id of the diff, which its verdict names when it read
     that diff (`_named_line`), and after a review of the branch came back, what that one read and
     found, and whether this one reads only what changed since (`_review_brief`)."""
-    if agent_type.rsplit(":", 1)[-1] != REVIEWER or not ctx.branch:
+    if agent_type.rsplit(":", 1)[-1] != REVIEWER:
         return ""
+    if not ctx.branch:
+        return _without_diff(ctx, agent_id, selection, {})
     # At the tree's own HEAD, which is what the agent reads; the pushed copy may be behind it.
     record = _record_here(ctx)
     patch = patch_of(ctx, record, ctx.head)
     if not patch:
-        return record.get("error", "")
-    if not note_the_diff(ctx, patch, agent_id, record):
+        return _without_diff(ctx, agent_id, selection, record)
+    if selection is not None and (selection.get("comparison") != _comparison(ctx, record)
+                                  or selection.get("patch") != patch
+                                  or not _registered(ctx, patch, "", record)):
+        return "Git review selection changed. Rerun vbw diff-id --base BRANCH before Git review."
+    if not note_the_diff(ctx, patch, agent_id, record, pinned=selection is not None):
         return ("Could not register this reviewer. Report the blocker without a verdict. "
                 "After restoring access, verify `vbw diff-id` and start a fresh reviewer.")
     since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
-    brief = "\n\n".join(filter(None, (_named_line(patch, str(ctx.worktree_root)), _review_brief(
+    line = _named_line(patch, str(ctx.worktree_root), linked=selection is not None)
+    brief = "\n\n".join(filter(None, (line, _review_brief(
         since, _hand_over_findings(ctx, ctx.branch, since)))))
     if record.get("base_sha"):
         brief = comparison_line(ctx, record, patch) + "\n" + brief
@@ -789,7 +826,7 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     return brief
 
 
-def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "", record=None) -> bool:
+def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "", record=None, *, pinned=False) -> bool:
     """Record `patch`, the diff at this tree's HEAD, as one a verdict may name: under its id in
     the reviews of this tree's branch, with the head and, where `agent_id` is given, the
     reviewer started on it. The one writer of `STARTED`: a reviewer's start (`note_a_review`)
@@ -805,7 +842,9 @@ def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "", record=None) 
             scope = _comparison(ctx, record or {})
             if scope:
                 held["target"] = scope["base"]
-            began = _start_row(ctx, started.pop(patch, {}), scope, agent_id)
+            elif _ordinary_start(ctx, agent_id, pinned):
+                _keep_ordinary(held, agent_id)
+            began = _start_row(ctx, started.pop(patch, {}), scope, agent_id, pinned)
             box[0] = {**held, "branch": ctx.branch, "at": time.time(),
                       STARTED: _last({**started, patch: began})}
     except (store.LockTimeout, OSError):
@@ -813,13 +852,16 @@ def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "", record=None) 
     return True
 
 
-def _start_row(ctx: GitContext, previous: dict, scope: dict, agent_id: str) -> dict:
+def _start_row(ctx: GitContext, previous: dict, scope: dict, agent_id: str, pinned: bool) -> dict:
     agents = previous.get("agents", []) if previous.get("comparison", {}) == scope else []
     if agent_id:
         agents = [a for a in agents if a != agent_id] + [agent_id]
     row = {"branch": ctx.branch, "head": ctx.head, "agents": agents[-REVIEWS_KEPT:]}
     if scope:
         row["comparison"] = scope
+        bound = [a for a in row["agents"] if a in previous.get("pinned", []) or (pinned and a == agent_id)]
+        if bound:
+            row["pinned"] = bound
     return row
 
 
@@ -833,10 +875,13 @@ def _registered(ctx: GitContext, patch: str, agent_id: str, record=None) -> bool
             and isinstance(agents, list) and (not agent_id or agent_id in agents))
 
 
-def _named_line(patch: str, tree: str) -> str:
+def _named_line(patch: str, tree: str, *, linked: bool = False) -> str:
     """What a reviewer's brief says of the diff it is started on, within `_NAMED_CHARS`: whose
     diff it is, by the tree's path, since a reviewer whose task names another tree is started in
     this one all the same and took "this tree" for the one it was sent to (#495)."""
+    if linked:
+        return ("Linked Git review. Use only the REVIEW-ID supplied by the lead for this checkout, "
+                "base and HEAD as the verdict ID. Missing or mismatched assignment? Stop without a Git verdict.")
     return (f"The current diff of this tree: `{patch[:8]}`, the diff of {tree}. End with "
             f"`VERDICT: <n> blocking on {patch[:8]}` only where you read that diff. Sent to read "
             "another tree, run `vbw diff-id` in that tree and end with the id it prints "
@@ -994,7 +1039,7 @@ def _last(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
 # What the reviewer came back with (#426).
 
 
-def _verdict_line(text: str) -> tuple[int | None, str]:
+def _verdict_line(text: str, selection=None) -> tuple[int | None, str]:
     """The count of a reply's last verdict line and the diff id it names, lowercase; "" for none."""
     found, named, fenced = None, "", False
     for line in (text or "").splitlines():
@@ -1004,10 +1049,12 @@ def _verdict_line(text: str) -> tuple[int | None, str]:
         verdict = None if fenced else _VERDICT.match(line)
         if verdict:
             found, named = int(verdict.group(1)), (verdict.group(2) or "").lower()
+    if selection is not None:
+        named = selection["patch"] if named and named == selection.get("id") else ""
     return found, named
 
 
-def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) -> bool:
+def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0, *, selection=None) -> bool:
     """Record the verdict of the `independent-reviewer` `agent_id`, which came back at `at`
     (now, where 0) with `reply`, against the diff it names. Whether that is new.
 
@@ -1015,11 +1062,11 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) 
     the one that diff was started on, wherever the reply is heard or the reviewer was started. A
     plan or design review names none, and is nothing here. Heard twice, from its result and again
     from the transcript, it is recorded once; each verdict is its own row, by agent and diff."""
-    blocking, named = _verdict_line(reply)
+    blocking, named = _verdict_line(reply, selection)
     if blocking is None or not named or not agent_id:
         return False
     branch, patch, began = _diff_named(ctx, named, agent_id)
-    if not patch:
+    if not patch or not _matches_selection(ctx, began, patch, agent_id, selection):
         return False
     row: dict[str, Any] = {"agent": agent_id, "patch": patch, "head": str(began.get("head") or ""),
                            "blocking": blocking, "at": at or time.time(), NAMED: named}
@@ -1030,6 +1077,19 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) 
     if len(findings) > FINDINGS_CHARS:
         row[FINDINGS_CUT] = True
     return _kept_as_new(ctx, branch, f"{agent_id} {patch}", row)
+
+
+def _matches_selection(ctx, began: dict, patch: str, agent_id: str, selection) -> bool:
+    """A missing pin must not let a late stop or transcript replay fall back to cwd."""
+    if selection is None:
+        if agent_id in began.get("pinned", []):
+            return False
+        if agent_id in began.get("agents", []) or not _corp_codex(ctx):
+            return True
+        return not began.get("comparison") and agent_id in _reviewers(ctx, ordinary=True)
+    comparison = _comparison(ctx, _record_here(ctx))
+    return (bool(comparison) and selection.get("patch") == patch
+            and selection.get("comparison") == began.get("comparison") == comparison)
 
 
 def _kept_as_new(ctx: GitContext, branch: str, key: str, row: dict[str, Any]) -> bool:
@@ -1070,17 +1130,28 @@ def _diff_named(ctx: GitContext, named: str, agent_id: str) -> tuple[str, str, d
     return candidates[0] if len(candidates) == 1 else ("", "", {})
 
 
-def _starts(ctx: GitContext):
+def _review_files(ctx: GitContext):
     folder = store.tier_b(ctx, REVIEWS_DIR)
     for path in sorted(folder.glob("*.json")) if hostos.is_dir(folder) else []:
         held = store.read_json(path)
         if isinstance(held, dict):
-            yield from _kept(held, STARTED).items()
+            yield held
 
 
-def _reviewers(ctx: GitContext) -> frozenset[str]:
-    """The ids of every `independent-reviewer` a brief here was handed to."""
-    return frozenset(str(agent) for _, row in _starts(ctx) for agent in row.get("agents") or [])
+def _starts(ctx: GitContext):
+    for held in _review_files(ctx):
+        yield from _kept(held, STARTED).items()
+
+
+def _reviewers(ctx: GitContext, *, ordinary=False) -> frozenset[str]:
+    """Reviewer starts in this clone. An explicit comparison cannot endorse a sibling diff."""
+    agents = set()
+    for held in _review_files(ctx):
+        agents.update(str(agent) for agent in held.get("ordinary") or [])
+        for row in _kept(held, STARTED).values():
+            if not ordinary or not row.get("comparison"):
+                agents.update(str(agent) for agent in row.get("agents") or [])
+    return frozenset(agents)
 
 
 def hear_the_reviews(ctx: GitContext, transcript_path: str) -> int:

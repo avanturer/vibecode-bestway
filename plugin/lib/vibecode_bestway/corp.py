@@ -66,7 +66,7 @@ def guides() -> str:
 
 WORK = """Profile corp. Check separately who sees the work, what decision needs evidence,
 and what execution actually changes or costs. Respect task limits, including read-only requests.
-Read experiments.md in the corp guides directory below for remote computation, data or metrics.
+Read relevant sections of experiments.md for remote runs, data, metrics or decision evidence.
 Read delivery.md before implementing or reviewing work colleagues will see, including CI.
 Read tracker.md for issue requirements and board work. Write simple code for people.
 No assistant credit, co-author lines or signatures anywhere team-facing, including branch
@@ -82,11 +82,12 @@ minimum missing access with a resource, reason and duration. Report inaccessible
 
 LEAD = WORK + """In each corp clone read `vbw project` on entry, resume, compaction and project switch.
 Off PATH use Python with adjacent bin/vbw. Context only. Verify sources.
-Keep a short map of purpose, direction, responsibilities, results, gaps and next milestone
+Keep one short map of purpose, decisions, commitments, results, gaps and next milestone
 with dated sources. On material changes update via UTF-8 stdin to `vbw project --replace REVISION`.
 Read back. On conflict reread and reconcile.
 No logs, messages, personal details, secrets or approvals. Respect read-only tasks and
 retention rules. Outside Git use the workspace's designated source. Never mix projects.
+After updates verify installed version, active profile, live hooks and loaded instructions separately.
 Prefer approved structured reads over the browser when sufficient. Self-check local probes.
 Before remote runs arrange fresh independent-reviewer preflight on exact code and bounds.
 Only the lead manages JupyterHub sessions. For verified private work within quota use the
@@ -103,10 +104,11 @@ team code, check the whole change against the official base, run team checks and
 independent corp pending candidate review for usefulness, correctness, clarity and overhead.
 Include the exact card, commit message and MR text when proposed. Review later changes
 before owner review. Resolve findings. Separate decisions from routine checks.
-Only the lead may commit or deliver. No automatic history rewrites. Preview exact action,
-target, content, revision, checks, risks and downstream effects once. Wait for a separate
+Only the lead may commit or deliver. No automatic history rewrites. Prepare guarded codes
+per delivery.md before asking. Preview exact action, target, content, revision, checks,
+risks and downstream effects once. Wait for a separate
 +commit for each commit or +publish per visible action including push, PR/MR, review,
-access request, shared job and deployment. Use the hook code when given. For uncovered tools
+access request, shared job and deployment. Use the exact standalone code reply. For uncovered tools
 require the same explicit word after preview. Reconfirm changes. Never bypass denial.
 Keep merge, release and owner-only gates. Before push, follow delivery.md to select the
 target, review the approved commit independently and verify the recorded verdict.

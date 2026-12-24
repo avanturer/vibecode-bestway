@@ -328,6 +328,36 @@ class TestCorp(CorpCase):
         run(*files, "missing", ok=False)
         run(*files, ".", ok=False)
 
+    def test_preview_prepares_one_exact_reply_without_executing_or_spending_it(self):
+        for host in ("codex", "claude"):
+            for command, word in (("git commit -m local", "+commit"), ("glab mr note 7 -m draft", "+publish")):
+                args = [sys.executable, str(BIN / "pre-tool"), "--preview"]
+                if host == "codex":
+                    args.append("--host=codex")
+
+                def preview():
+                    result = subprocess.run(args, cwd=self.repo, capture_output=True, text=True,
+                                            env=dict(os.environ, VBW_SESSION_ID="office", CLAUDE_CODE_SESSION_ID="office"),
+                                            input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}),
+                                            timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+
+                before = git(["rev-parse", "HEAD"], self.repo)
+                match = re.search(r"\+(?:commit|publish) [a-f0-9]{12}", preview())
+                self.assertIsNotNone(match)
+                code = match.group()
+                self.assertTrue(code.startswith(word))
+                self.approve(host, f"<answer>{code}</answer>")
+                self.assertNotIn(code, preview())
+                code = self.challenge(host, command, word=word[1:])
+                self.assertIn(code, preview())
+                self.approve(host, code)
+                self.assertIn("already approved", preview())
+                self.assertEqual(before, git(["rev-parse", "HEAD"], self.repo))
+                self.assertNotEqual(self.call(host, command).get("permissionDecision"), "deny")
+                self.assertNotEqual(code, self.challenge(host, command, word=word[1:]))
+
     def test_retry_keeps_one_pending_code_without_extending_or_reusing_it(self):
         for host in ("codex", "claude"):
             cmd = "glab mr note 7 -m preview"
@@ -447,6 +477,8 @@ class TestCorp(CorpCase):
         for tool, args in (
             ("codex_app__update_up_next", {"status": "Waiting", "history_summary": "Checked"}),
             ("codex_app__update_up_next", {"status": None}),
+            ("mcp__codex_app__update_up_next", {"status": "Ready", "result_ready": True}),
+            ("mcp__codex_app__update_up_next", {"status": None}),
             ("goals__create_goal", {"objective": "Inspect", "token_budget": 100}),
             ("goals__update_goal", {"status": "complete"}),
         ):

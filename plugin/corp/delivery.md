@@ -13,6 +13,12 @@ Follow repeated practice. A draft question or personal preference alone sets no
 team rule. Flag missing examples and conflicts. Explicit instructions take priority.
 Reuse findings while their sources remain current.
 
+Before changing meaning, unit, metric or interface, or building a second path,
+compare the original request with later tickets and your assumptions. Trace the
+closest accepted implementation end to end. Try the smallest extension first.
+Show a case or count that explains the gap, tradeoff and what can be shared.
+Check overlapping work for concrete conflicts and refresh the base at integration.
+
 Infer language and style separately for code, tests, README, commits, MR text
 and discussions. Follow each artifact's examples regardless of the chat language.
 Match what the team documents. For a terse style, use one sentence for a reason,
@@ -32,7 +38,14 @@ Verify every explanation against the final behaviour.
   Keep optional acceleration out of basic correctness checks. Avoid unrelated edits.
 - Reproduce I/O failures. Distinguish an empty result from an error. Check retries,
   timeouts, idempotency and total calls before adding a retry loop. Fake only the
-  I/O boundary in transformation tests. Verify real formats separately when needed.
+  I/O boundary in transformation tests. For a changed format, build or launch path,
+  pass a tiny real producer output through the intended reader in its target version
+  before scaling. Include supported older formats. Compare prepared, saved and
+  received values including hidden fields and defaults. Accept equivalent defaults.
+  Resolve missing required IDs or discrepancies before dependent work.
+- Where relevant, swap same-ID inputs to check source identity. Trace a harmless
+  sentinel in place of sensitive values through sibling callers, failures, successful
+  retries, logs and archived outputs. Verify redaction and useful diagnostics.
 - Each test should catch a distinct failure or protect a contract or material risk.
   For fixes, reproduce the bug with a failing test where possible. If unsure, try
   the fault locally in isolation. Combine duplicates only if coverage survives.
@@ -63,7 +76,9 @@ on evidence without requiring a fixed report format.
 - **Correctness.** Check empty, invalid and boundary inputs, failure propagation,
   callers, interfaces and configuration together.
 - **Evidence.** Which failures do the tests catch? Distinguish real services, local
-  runs and test doubles. Block claims beyond the evidence.
+  runs and test doubles. Challenge the assumption most likely to reverse the
+  decision. Check it from an original input, independently of the implementation.
+  Block claims beyond the evidence.
 - **Clarity.** Compare structure, names, explanations and team-facing text with
   accepted practice. Flag substantiated deviations as quality findings.
 - **Cost.** Can a layer, test, dependency, pass or service call go without losing
@@ -74,7 +89,9 @@ on evidence without requiring a fixed report format.
 For each material finding give location, trigger, consequence and remedy. Distinguish
 requirements and real risks from taste. Length alone never blocks. Fix in-scope
 issues together and rerun affected checks. Require clean independent review of the
-final candidate, using the retained version for changes. Reuse unchanged evidence.
+final candidate, using the retained version for changes. Reuse evidence for unchanged
+inputs, criteria and scope. Check affected callers and remaining gaps. Recheck live
+availability and permissions on resume.
 
 Give the owner one short summary of the change, benefit, checks, limits and next
 action. State what was mocked. Link the full diff and reviewed revision or list
@@ -106,23 +123,46 @@ remain. Do available checks yourself. Preserve personal review and approval.
   before requesting +commit.
 - Before push, verify the team's actual target (and live MR
   if open), fetch it and run `vbw diff-id --base BRANCH` in the committed checkout.
-  Pass that tree, base SHA, HEAD and diff ID to a fresh independent Git reviewer.
+  Pass that tree, base SHA, HEAD and patch ID to a fresh independent Git reviewer.
+  In a linked Codex workspace include the REVIEW-ID from this successful selection
+  as the verdict ID. On failure stop and repeat the selection after recovery.
+  Never reuse a previous ID or substitute a patch from another checkout.
   Run `vbw diff-id --check --base BRANCH` there before publication. Stop on a gap
   or mismatch. Push with `git push origin HEAD`. Verify the remote source equals
   that HEAD and use `glab mr create --target-branch BRANCH` in the same checkout.
   Pending review cannot certify a commit. Never import verdicts from another clone.
 - Trace effective CI rules, includes, triggers, manual jobs, allowed failures,
-  execution identity and final destinations before any action, including push.
+  execution identity, storage limits, artifact lifetime and final destinations
+  before any action, including push.
   A dev label can still write production. Check required jobs and artifacts directly.
   For a release, activation or production effect prepare verification and rollback.
   Stop before any trigger reserved for the owner, including indirect production changes.
 - Messengers are always read-only. Draft in the assistant chat only. No plus reply
   grants an exception. Use approved read-only access for internal research.
 - Scale MR text to the change. Give reason, effect and checks. For experiments
-  include comparison conditions, results and limits. For risky changes include impact
-  and rollback. Start review comments with the condition and consequence. Skip filler,
+  link each result to its actual build, conditions and limits. Separate CI from
+  platform evidence. When the unit, direction or shared path differs, explain the
+  measured tradeoff and reuse decision here before review. Identify assumptions
+  still open. For risky changes include impact and rollback. Start review comments
+  with the condition and consequence. Skip filler,
   empty sections and diff recaps.
+- Answer a question about a number directly. Preserve unrelated draft text.
+  If new evidence changes an earlier decision, locate affected claims, tickets
+  and commitments. Prepare a short correction for the owner with version, cause,
+  magnitude and revised conclusion. Distinguish drafted, sent and agreed.
 - Preview each permitted visible action including automated effects. Require separate +publish
   even for browser actions. Check actual remote state before retrying an uncertain
   action. Never reuse consumed approval. If hooks are unavailable, disclose the gap.
   Leave a draft when required authority cannot be verified.
+
+### Preparing a one-use code
+
+For a guarded action, resolve `../bin/pre-tool` relative to this guide. Run that
+absolute path with `--preview` from the exact
+working directory (add `--host=codex` on Codex). Pass only the exact proposed
+`tool_name` and `tool_input` as JSON on stdin, with no secrets. This checks publication
+only and never executes the proposal. Never try the real action to obtain a code.
+Show the preview and request the exact standalone reply once. A quoted code, form
+or button cannot approve. Another user turn cancels it. Codes expire ten minutes
+after issue. Recheck scope and effects before using an approval. A missing code
+grants nothing.
