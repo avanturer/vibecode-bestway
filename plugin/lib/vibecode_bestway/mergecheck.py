@@ -758,7 +758,7 @@ def _hand_over_findings(ctx: GitContext, branch: str, since: _Since | None) -> s
     return str(path)
 
 
-def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
+def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "", *, selection=None) -> str:
     """Record that an `independent-reviewer` started in this tree on the diff its branch's pull
     request has now: under that diff's id, the branch, the head and the agent. Called at
     SubagentStart, the one event that names the agent's kind, a reviewer spawned from a script
@@ -774,7 +774,11 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     patch = patch_of(ctx, record, ctx.head)
     if not patch:
         return record.get("error", "")
-    if not note_the_diff(ctx, patch, agent_id, record):
+    if selection is not None and (selection.get("comparison") != _comparison(ctx, record)
+                                  or selection.get("patch") != patch
+                                  or not _registered(ctx, patch, "", record)):
+        return "Git review selection changed. Rerun vbw diff-id --base BRANCH before Git review."
+    if not note_the_diff(ctx, patch, agent_id, record, pinned=selection is not None):
         return ("Could not register this reviewer. Report the blocker without a verdict. "
                 "After restoring access, verify `vbw diff-id` and start a fresh reviewer.")
     since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
@@ -789,7 +793,7 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     return brief
 
 
-def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "", record=None) -> bool:
+def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "", record=None, *, pinned=False) -> bool:
     """Record `patch`, the diff at this tree's HEAD, as one a verdict may name: under its id in
     the reviews of this tree's branch, with the head and, where `agent_id` is given, the
     reviewer started on it. The one writer of `STARTED`: a reviewer's start (`note_a_review`)
@@ -805,7 +809,7 @@ def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "", record=None) 
             scope = _comparison(ctx, record or {})
             if scope:
                 held["target"] = scope["base"]
-            began = _start_row(ctx, started.pop(patch, {}), scope, agent_id)
+            began = _start_row(ctx, started.pop(patch, {}), scope, agent_id, pinned)
             box[0] = {**held, "branch": ctx.branch, "at": time.time(),
                       STARTED: _last({**started, patch: began})}
     except (store.LockTimeout, OSError):
@@ -813,13 +817,16 @@ def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "", record=None) 
     return True
 
 
-def _start_row(ctx: GitContext, previous: dict, scope: dict, agent_id: str) -> dict:
+def _start_row(ctx: GitContext, previous: dict, scope: dict, agent_id: str, pinned: bool) -> dict:
     agents = previous.get("agents", []) if previous.get("comparison", {}) == scope else []
     if agent_id:
         agents = [a for a in agents if a != agent_id] + [agent_id]
     row = {"branch": ctx.branch, "head": ctx.head, "agents": agents[-REVIEWS_KEPT:]}
     if scope:
         row["comparison"] = scope
+        bound = [a for a in row["agents"] if a in previous.get("pinned", []) or (pinned and a == agent_id)]
+        if bound:
+            row["pinned"] = bound
     return row
 
 
@@ -1007,7 +1014,7 @@ def _verdict_line(text: str) -> tuple[int | None, str]:
     return found, named
 
 
-def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) -> bool:
+def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0, *, selection=None) -> bool:
     """Record the verdict of the `independent-reviewer` `agent_id`, which came back at `at`
     (now, where 0) with `reply`, against the diff it names. Whether that is new.
 
@@ -1019,7 +1026,7 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) 
     if blocking is None or not named or not agent_id:
         return False
     branch, patch, began = _diff_named(ctx, named, agent_id)
-    if not patch:
+    if not patch or not _matches_selection(ctx, began, patch, agent_id, selection):
         return False
     row: dict[str, Any] = {"agent": agent_id, "patch": patch, "head": str(began.get("head") or ""),
                            "blocking": blocking, "at": at or time.time(), NAMED: named}
@@ -1030,6 +1037,15 @@ def heard_a_review(ctx: GitContext, agent_id: str, reply: str, at: float = 0.0) 
     if len(findings) > FINDINGS_CHARS:
         row[FINDINGS_CUT] = True
     return _kept_as_new(ctx, branch, f"{agent_id} {patch}", row)
+
+
+def _matches_selection(ctx, began: dict, patch: str, agent_id: str, selection) -> bool:
+    """A missing pin must not let a late stop or transcript replay fall back to cwd."""
+    if selection is None:
+        return agent_id not in began.get("pinned", [])
+    comparison = _comparison(ctx, _record_here(ctx))
+    return (bool(comparison) and selection.get("patch") == patch
+            and selection.get("comparison") == began.get("comparison") == comparison)
 
 
 def _kept_as_new(ctx: GitContext, branch: str, key: str, row: dict[str, Any]) -> bool:

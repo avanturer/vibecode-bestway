@@ -89,37 +89,87 @@ def _review_path(chat: str) -> Path:
     return registry().parent / "reviews" / (hashlib.sha256(chat.encode()).hexdigest() + ".json")
 
 
-def select_review(ctx) -> None:
-    """Let a Codex reviewer launched from the containing workspace find this checkout."""
+class ReviewUnavailable(Exception):
+    """The selected comparison cannot safely be used for a Git verdict."""
+
+
+def register_review(ctx, patch: str, record: dict, select: bool) -> bool:
+    """Reserve and verify the chat's selection before advertising a comparison."""
+    from . import mergecheck
+
     chat = os.environ.get(hookio.SESSION_ENV) or os.environ.get("CODEX_THREAD_ID")
     tree = str(ctx.worktree_root)
-    if chat and corporate(tree) and active(tree):
-        store.write_json(_review_path(chat), {"tree": tree, "branch": ctx.branch, "head": ctx.head})
+    if not (record.get("base_sha") and chat and corporate(tree) and active(tree)):
+        return mergecheck.note_the_diff(ctx, patch, record=record)
+    path = _review_path(chat)
+    try:
+        with store.file_lock(path.with_suffix(".lock")):
+            return _register_selection(ctx, patch, record, path, select)
+    except (OSError, store.LockTimeout) as exc:
+        raise ReviewUnavailable from exc
 
 
-def review_tree(event: hookio.HookEvent) -> str:
-    """Only follow this chat's explicit selection inside the same registered workspace."""
+def _register_selection(ctx, patch: str, record: dict, path: Path, select: bool) -> bool:
+    from . import mergecheck
+
+    current = store.read_json(path)
+    if not select and (not isinstance(current, dict) or current.get("tree") != str(ctx.worktree_root)):
+        return mergecheck.note_the_diff(ctx, patch, record=record)
+    # Retire an earlier choice even if Git registration then fails.
+    store.write_json(path, {})
+    if not mergecheck.note_the_diff(ctx, patch, record=record):
+        return False
+    if not mergecheck._registered(ctx, patch, "", record):
+        return False
+    selection = {"tree": str(ctx.worktree_root), "common": str(ctx.common_dir), "patch": patch,
+                 "comparison": mergecheck._comparison(ctx, record)}
+    store.write_json(path, selection)
+    if store.read_json(path) != selection:
+        raise ReviewUnavailable
+    return True
+
+
+def review_context(event: hookio.HookEvent):
+    """Pin each Codex reviewer to its own start, even across simultaneous clones."""
     cwd = event.cwd or os.getcwd()
-    if not hookio.codex() or event.agent_type != "independent-reviewer":
-        return cwd
-    selection = store.read_json(_review_path(str(event.raw.get("session_id") or "")))
-    if not isinstance(selection, dict) or not selection.get("tree"):
-        return cwd
-    return _selected_checkout(cwd, selection)
+    chat = str(event.raw.get("session_id") or "")
+    if not (hookio.codex() and event.agent_type == "independent-reviewer" and chat and event.agent_id):
+        return hookio.repo(cwd), None
+    return _pinned_review(cwd, chat, event.agent_id, event.event_name == "SubagentStop")
 
 
-def _selected_checkout(cwd: str, selection: dict) -> str:
+def _pinned_review(cwd: str, chat: str, agent: str, ending: bool):
+    pin = _review_path(chat + "\0" + agent)
+    path = pin if ending else _review_path(chat)
+    selection = store.read_json(path)
+    if selection is None and not hostos.is_file(path):
+        return hookio.repo(cwd), None
+    try:
+        if ending:
+            hostos.unlink(pin)
+        ctx = _selected_checkout(cwd, selection)
+        if not ending:
+            store.write_json(pin, selection)
+            if store.read_json(pin) != selection:
+                raise ReviewUnavailable
+        return ctx, selection
+    except (OSError, ValueError, hookio.NotApplicable) as exc:
+        raise ReviewUnavailable from exc
+
+
+def _selected_checkout(cwd: str, selection):
+    if not isinstance(selection, dict) or not isinstance(selection.get("tree"), str):
+        raise ReviewUnavailable
     tree = selection["tree"]
     common = hookio.common_dir_of(cwd)
-    if common and common != hookio.common_dir_of(tree):
-        return cwd
     root = active(cwd)
     if not root or root != active(tree) or not corporate(tree):
-        return cwd
+        raise ReviewUnavailable
     ctx = hookio.repo(tree)
-    if selection.get("head") != ctx.head or selection.get("branch") != ctx.branch:
-        return cwd
-    return tree
+    if (str(ctx.worktree_root) != tree or str(ctx.common_dir) != selection.get("common")
+            or (common and common != ctx.common_dir)):
+        raise ReviewUnavailable
+    return ctx
 
 
 def status(cwd: str) -> str:

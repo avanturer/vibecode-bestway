@@ -7,7 +7,7 @@ from unittest import mock
 
 from helpers import BIN, git
 import test_corp_profile as corp
-from vibecode_bestway import mergecheck, pullrequest
+from vibecode_bestway import mergecheck, pullrequest, workspace
 
 
 class TestTarget(corp.CorpCase):
@@ -66,6 +66,67 @@ class TestTarget(corp.CorpCase):
         git(["commit", "--allow-empty", "-qm", "new head"], branch)
         self.assertIn("HEAD", self.diff("--check", ok=False))
         self.assertNotIn("+publish", self.call("codex", "git push origin topic")["permissionDecisionReason"])
+
+    def test_review_follows_its_reader_across_simultaneous_clone_selections(self):
+        first = self.repo
+        second = self.outer / "second"
+        git(["clone", "-q", str(first), str(second)], first)
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD^"], second)
+        for tree, agent in ((first, "one"), (second, "two")):
+            self.repo = tree
+            named = self.diff("--base", "develop")
+            self.repo = self.outer
+            self.assertIn(str(tree), self.review("SubagentStart", agent))
+        self.review("SubagentStop", "one", "VERDICT: 0 blocking on " + named)
+        self.repo = second
+        self.assertIn("verdict", self.diff("--check", ok=False))
+        self.repo = first
+        self.assertEqual(named, self.diff("--check"))
+        self.repo = self.outer
+        self.review("SubagentStop", "two", "VERDICT: 1 blocking on " + named)
+        self.repo = second
+        self.assertIn("blocking", self.diff("--check", ok=False))
+
+    def test_unwritable_selection_does_not_advertise_or_register_a_diff(self):
+        path = workspace._review_path("office")
+        path.mkdir(parents=True)
+        failure = self.diff("--base", "develop", ok=False)
+        self.assertIn("selection", failure)
+        self.assertNotIn("Traceback", failure)
+        self.assertNotIn(str(self.tmp), failure)
+        self.assertFalse(mergecheck._review_data(self.ctx()).get("target"))
+        path.rmdir()
+        self.assertTrue(self.diff("--base", "develop"))
+
+    def test_missing_binding_or_a_second_stop_cannot_revive_a_stale_review(self):
+        named = self.diff("--base", "develop")
+        self.review("SubagentStart", "reader")
+        workspace._review_path("office\0reader").unlink()
+        self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + named)
+        self.assertIn("verdict", self.diff("--check", ok=False))
+
+    def test_failed_registration_retires_the_previous_clone(self):
+        first = self.repo
+        self.diff("--base", "develop")
+        self.repo = self.outer / "second"
+        git(["clone", "-q", str(first), str(self.repo)], first)
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD^"], self.repo)
+        state = mergecheck._reviews_file(self.ctx(), "topic")
+        state.mkdir(parents=True)
+        self.assertIn("register", self.diff("--base", "develop", ok=False))
+        self.repo = self.outer
+        brief = self.review("SubagentStart", "reader")
+        self.assertNotIn(str(first), brief)
+        self.assertIn("selection unavailable", brief)
+
+    def test_changed_base_during_review_cannot_be_restored_to_claim_the_verdict(self):
+        named = self.diff("--base", "develop")
+        before = git(["rev-parse", "origin/develop"], self.repo)
+        self.review("SubagentStart", "reader")
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD^^"], self.repo)
+        self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + named)
+        git(["update-ref", "refs/remotes/origin/develop", before], self.repo)
+        self.assertIn("verdict", self.diff("--check", ok=False))
 
     def test_linked_tree_and_another_clone(self):
         path = self.tmp / "linked"

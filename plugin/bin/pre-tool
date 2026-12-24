@@ -2237,6 +2237,10 @@ class Call:
 
 def main() -> None:
     heard = hookio.read_event()
+    if sys.argv[1:] == ["--preview"]:
+        chat = (os.environ.get(hookio.SESSION_ENV) or os.environ.get("CODEX_THREAD_ID")
+                if hookio.codex() else os.environ.get("CLAUDE_CODE_SESSION_ID"))
+        publication.preview(heard, promotes, os.getcwd(), chat or "")
     if heard.event_name == "PreToolUse":
         publication.guard(heard, promotes)
     # A server's tool that writes files is judged as the write it is (decision 0060).

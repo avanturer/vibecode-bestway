@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.10.0
+
+- In linked corp workspaces, switching clones during a Codex review could
+  lose the verdict. Reviewers now follow their original checkout and comparison.
+  If selection storage fails, `vbw diff-id` reports how to recover.
+- Corp can prepare a one-use approval code with `pre-tool --preview` without
+  attempting the action. Both native Codex Up Next names work without a
+  publication prompt. Shared actions still require separate approval.
+- Corp reviews now check the assumption behind a decision against an original
+  example. The guides cover incomplete groups, comparable samples, real readers,
+  recovery after disconnection and corrections to previously shared results.
+
 ## v4.9.4
 
 - `vbw-ci run --summary` could hide failures in the middle of long lines or

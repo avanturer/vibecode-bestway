@@ -589,19 +589,24 @@ def cmd_diff_id(ctx, base: str, check: bool) -> int:
     if not patch:
         print(reason, file=sys.stderr)
         return 1
-    if record.get("base_sha"):
-        print(mergecheck.comparison_line(ctx, record, patch), file=sys.stderr)
     if check:
         problem = mergecheck.review_problem(ctx, record, patch)
         if problem:
             print(problem, file=sys.stderr)
             return 1
-    elif not mergecheck.note_the_diff(ctx, patch, record=record):
-        print("Could not register the diff. Check the branch and write access to the shared Git "
-              "directory, then rerun vbw diff-id in the review tree.", file=sys.stderr)
-        return 1
-    if base and not check:
-        workspace.select_review(ctx)
+    else:
+        try:
+            registered = workspace.register_review(ctx, patch, record, bool(base))
+        except workspace.ReviewUnavailable:
+            print("Cannot save the review selection. Check private workspace storage and permissions, "
+                  "then rerun vbw diff-id --base BRANCH before starting review.", file=sys.stderr)
+            return 1
+        if not registered:
+            print("Could not register the diff. Check the branch and write access to the shared Git "
+                  "directory, then rerun vbw diff-id in the review tree.", file=sys.stderr)
+            return 1
+    if record.get("base_sha"):
+        print(mergecheck.comparison_line(ctx, record, patch), file=sys.stderr)
     print(patch[:8])
     return 0
 

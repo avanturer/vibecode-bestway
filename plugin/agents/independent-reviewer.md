@@ -17,8 +17,10 @@ team issues and delivery.md for commit and MR text. Run only safe local checks.
 Never start remote work. Report concrete blockers and unverified inputs. Only for a clean
 preflight, finish with `EXPERIMENT READY <digest>` computed as in experiments.md. For a
 pending candidate use the stricter outcome, clarity and overhead criteria in delivery.md.
-For a clean candidate or evidence review identify the checked version and scope in plain
-words. Stop there for these three tasks. Never issue a Git verdict for them.
+For a material claim either way, challenge its decisive assumption. Independently
+rebuild one number or counterexample from primary inputs. State what aggregates or
+mocks leave unverified. Identify the checked version and scope in plain words.
+Stop there for these three tasks. Never issue a Git verdict for them.
 
 ## What you are given
 
