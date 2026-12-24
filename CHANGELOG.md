@@ -11,7 +11,8 @@
   attempting the action. Both native Codex Up Next names work without a
   publication prompt. Shared actions still require separate approval.
 - Corp reviews now check the assumption behind a decision against an original
-  example. The guides cover incomplete groups, comparable samples, real readers,
+  example. Before changing the task to fit a sample, check whether missing
+  inputs can be recovered. The guides cover incomplete groups, real readers,
   recovery after disconnection and corrections to previously shared results.
 
 ## v4.9.4

@@ -113,6 +113,10 @@ while independent diagnostics continue. Use only the checks relevant to the risk
   **before** size filters, splits or pair generation. Sample whole keys and compare
   to an independent complete lookup. Test a group split across files and one just
   over the limit with a hidden member.
+- Before changing the task to fit available data, tools or infrastructure,
+  check whether the constraint is fixed. If unclear, use the smallest permitted
+  check, such as looking up a sample of missing items at the source. Compare
+  the cost of removing it with the loss from changing the task.
 - Separate a change of unit from the aggregation rule. Quantify lost coverage and
   information for each. Compare methods on identical eligible inputs as well as
   rebuilt populations. Report composition effects separately.
