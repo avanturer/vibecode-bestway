@@ -101,12 +101,19 @@ def register_review(ctx, patch: str, record: dict, select: bool) -> bool:
     tree = str(ctx.worktree_root)
     if not (record.get("base_sha") and chat and corporate(tree) and active(tree)):
         return mergecheck.note_the_diff(ctx, patch, record=record)
+    if not select and mergecheck._registered(ctx, patch, "", record):
+        return True
     path = _review_path(chat)
     try:
-        with store.file_lock(path.with_suffix(".lock")):
+        with store.file_lock(_pending(path).with_suffix(".lock")):
             return _register_selection(ctx, patch, record, path, select)
     except (OSError, store.LockTimeout) as exc:
         raise ReviewUnavailable from exc
+
+
+def _pending(path: Path) -> Path:
+    """An unfinished selection stays visible even if the reviews directory is read-only."""
+    return path.parent.parent / ("review-" + path.stem + ".pending")
 
 
 def _register_selection(ctx, patch: str, record: dict, path: Path, select: bool) -> bool:
@@ -115,7 +122,8 @@ def _register_selection(ctx, patch: str, record: dict, path: Path, select: bool)
     current = store.read_json(path)
     if not select and (not isinstance(current, dict) or current.get("tree") != str(ctx.worktree_root)):
         return mergecheck.note_the_diff(ctx, patch, record=record)
-    # Retire an earlier choice even if Git registration then fails.
+    # Retire the earlier choice before testing either store. Clear only after readback.
+    store.write_json(_pending(path), {})
     store.write_json(path, {})
     if not mergecheck.note_the_diff(ctx, patch, record=record):
         return False
@@ -126,6 +134,7 @@ def _register_selection(ctx, patch: str, record: dict, path: Path, select: bool)
     store.write_json(path, selection)
     if store.read_json(path) != selection:
         raise ReviewUnavailable
+    hostos.unlink(_pending(path))
     return True
 
 
@@ -142,13 +151,15 @@ def _pinned_review(cwd: str, chat: str, agent: str, ending: bool):
     pin = _review_path(chat + "\0" + agent)
     path = pin if ending else _review_path(chat)
     selection = store.read_json(path)
-    if selection is None and not hostos.is_file(path):
+    if not ending and not _follows_selection(cwd, path, selection):
+        return hookio.repo(cwd), None
+    if ending and selection is None and not hostos.is_file(path):
         return hookio.repo(cwd), None
     try:
+        ctx = _selected_checkout(cwd, selection)
         if ending:
             hostos.unlink(pin)
-        ctx = _selected_checkout(cwd, selection)
-        if not ending:
+        else:
             store.write_json(pin, selection)
             if store.read_json(pin) != selection:
                 raise ReviewUnavailable
@@ -157,17 +168,28 @@ def _pinned_review(cwd: str, chat: str, agent: str, ending: bool):
         raise ReviewUnavailable from exc
 
 
+def _follows_selection(cwd: str, path: Path, selection) -> bool:
+    # A new reviewer in another clone starts locally. Only an existing pin follows
+    # a reviewer back to the original clone when the chat has since moved.
+    if not active(cwd) or not corporate(cwd):
+        return False
+    common = hookio.common_dir_of(cwd)
+    if common and isinstance(selection, dict) and selection.get("common") not in (None, str(common)):
+        return False
+    if hostos.is_file(_pending(path)):
+        raise ReviewUnavailable
+    return selection is not None or hostos.is_file(path)
+
+
 def _selected_checkout(cwd: str, selection):
     if not isinstance(selection, dict) or not isinstance(selection.get("tree"), str):
         raise ReviewUnavailable
     tree = selection["tree"]
-    common = hookio.common_dir_of(cwd)
     root = active(cwd)
     if not root or root != active(tree) or not corporate(tree):
         raise ReviewUnavailable
     ctx = hookio.repo(tree)
-    if (str(ctx.worktree_root) != tree or str(ctx.common_dir) != selection.get("common")
-            or (common and common != ctx.common_dir)):
+    if str(ctx.worktree_root) != tree or str(ctx.common_dir) != selection.get("common"):
         raise ReviewUnavailable
     return ctx
 

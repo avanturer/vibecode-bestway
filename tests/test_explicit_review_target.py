@@ -5,9 +5,9 @@ import subprocess
 import sys
 from unittest import mock
 
-from helpers import BIN, git
+from helpers import BIN, git, make_repo
 import test_corp_profile as corp
-from vibecode_bestway import mergecheck, pullrequest, workspace
+from vibecode_bestway import mergecheck, pullrequest, store, workspace
 
 
 class TestTarget(corp.CorpCase):
@@ -77,8 +77,8 @@ class TestTarget(corp.CorpCase):
             named = self.diff("--base", "develop")
             self.repo = self.outer
             self.assertIn(str(tree), self.review("SubagentStart", agent))
-        self.review("SubagentStop", "one", "VERDICT: 0 blocking on " + named)
         self.repo = second
+        self.review("SubagentStop", "one", "VERDICT: 0 blocking on " + named)
         self.assertIn("verdict", self.diff("--check", ok=False))
         self.repo = first
         self.assertEqual(named, self.diff("--check"))
@@ -86,6 +86,52 @@ class TestTarget(corp.CorpCase):
         self.review("SubagentStop", "two", "VERDICT: 1 blocking on " + named)
         self.repo = second
         self.assertIn("blocking", self.diff("--check", ok=False))
+
+    def test_unrelated_checkout_gets_its_own_brief_after_a_project_switch(self):
+        first = self.repo
+        self.diff("--base", "develop")
+        self.repo = make_repo(self.tmp, "elsewhere")
+        git(["switch", "-qc", "another"], self.repo)
+        self.change("another")
+        named = self.diff()
+        brief = self.review("SubagentStart", "reader")
+        self.assertIn(named, brief)
+        self.assertNotIn(str(first), brief)
+
+    def test_read_only_lookup_of_registered_diff_does_not_rewrite_the_selection(self):
+        self.diff("--base", "develop")
+        ctx = self.ctx()
+        record = mergecheck._record_here(ctx)
+        patch = mergecheck.patch_of(ctx, record, ctx.head)
+        for chat in ("office", "reader"):
+            with mock.patch.dict(os.environ, VBW_SESSION_ID=chat), mock.patch.object(
+                    store, "file_lock", side_effect=PermissionError):
+                self.assertTrue(workspace.register_review(ctx, patch, record, False))
+
+    def test_failed_selection_write_cannot_send_the_next_review_to_an_old_tree(self):
+        first = self.repo
+        self.diff("--base", "develop")
+        self.repo = self.outer / "second"
+        git(["clone", "-q", str(first), str(self.repo)], first)
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD^"], self.repo)
+        ctx = self.ctx()
+        record = mergecheck._record_here(ctx, "develop")
+        patch = mergecheck.patch_of(ctx, record, ctx.head)
+        original = store.write_json
+
+        def fail_selection(path, *args, **kwargs):
+            if path == workspace._review_path("office"):
+                raise PermissionError
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(store, "write_json", fail_selection), self.assertRaises(workspace.ReviewUnavailable):
+            workspace.register_review(ctx, patch, record, True)
+        self.repo = self.outer
+        self.assertNotIn(str(first), self.review("SubagentStart", "reader"))
+        self.repo = ctx.worktree_root
+        self.assertTrue(self.diff("--base", "develop"))
+        self.repo = self.outer
+        self.assertIn(str(ctx.worktree_root), self.review("SubagentStart", "retry"))
 
     def test_unwritable_selection_does_not_advertise_or_register_a_diff(self):
         path = workspace._review_path("office")

@@ -12,6 +12,8 @@ requests. Check whether a suitable result already exists before starting work.
   output destinations, including SDK auto-uploads. Follow the graph through final
   steps. Identify the actual build, Execution, computing Jobs and recorded Runs.
   One execution can create several visible records. Inspect included CI too.
+  Before scaling a changed integration, apply the real reader and effective
+  configuration checks in delivery.md.
 - Within existing authority and limits, personal scratch writes, normal platform
   metering, a personal JupyterHub server and isolated private computation need no
   Bestway approval. This includes creating a private notebook and routine setup.
@@ -88,7 +90,10 @@ continue local preparation and report the specific gap.
   Set a deadline and server-side expiry when available. Record allocation and stop
   method privately. Extend within bounds for active work only. Release while waiting
   for people or future data.
-- Check saved outputs. On success, failure, cancellation or timeout stop your processes,
+- Before reporting platform results, verify the build, effective inputs, job states
+  and saved artifacts. Check row identity, order and omissions. Reconcile every
+  reported metric and cutoff against its reference where available. Mark gaps.
+- On success, failure, cancellation or timeout stop your processes,
   remove temporary data per policy and verify release. Preserve other work. For your
   otherwise idle dedicated server check actual shutdown and quota return. Closing a tab
   or kernel proves neither. If disconnected, record and report unconfirmed cleanup and
@@ -133,8 +138,6 @@ while independent diagnostics continue. Use only the checks relevant to the risk
   is weak, bound the claim. Show uncertainty, segments, repeats and sensitivity to
   the largest group or day. Distinguish errors from real extremes. Show raw results
   alongside justified exclusions.
-- Before scaling a changed integration, apply the real reader and effective
-  configuration checks in delivery.md.
 - For a material recommendation either way, include **corp evidence review** in
   the pending review when possible. For a standalone decision use a fresh independent
   reviewer. Reconstruct the decisive example or number from primary inputs. Report
