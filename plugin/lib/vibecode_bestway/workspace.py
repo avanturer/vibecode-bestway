@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import re
-import stat
+import uuid
 from pathlib import Path
 
 from . import codexinstall, hookio, hostos, quick, store
@@ -94,44 +94,39 @@ class ReviewUnavailable(Exception):
     """The selected comparison cannot safely be used for a Git verdict."""
 
 
-def _review_location(ctx, record: dict):
+def _receipt(path: Path) -> Path:
+    """Keep only an opaque selection ID outside the workspace store, which can go read-only."""
+    cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(cache) / "vibecode-bestway" / "review-selections" / path.name
+
+
+def _review_location(ctx, explicit: bool):
     chat = os.environ.get(hookio.SESSION_ENV) or os.environ.get("CODEX_THREAD_ID")
     tree = str(ctx.worktree_root)
-    root = active(tree) if record.get("base_sha") and chat and corporate(tree) else None
+    root = active(tree) if explicit and chat and corporate(tree) else None
     return (_review_path(chat), root) if root else (None, None)
 
 
 def register_review(ctx, patch: str, record: dict, select: bool) -> bool:
-    """Reserve and verify the chat's selection before advertising a comparison."""
+    """Only advertise a comparison once its registration and selection agree."""
     from . import mergecheck
 
-    path, root = _review_location(ctx, record)
+    path, root = _review_location(ctx, select or bool(record.get("base_sha")))
     if not path:
         return mergecheck.note_the_diff(ctx, patch, record=record)
     if not select and mergecheck._registered(ctx, patch, "", record):
         return True
     try:
-        with store.file_lock(path.with_suffix(".lock")):
+        with store.file_lock(_receipt(path).with_suffix(".lock")):
             return _register_selection(ctx, patch, record, path, root, select)
     except OSError as exc:
-        _retire_selection(path)
+        # If the receipt store itself failed, retire the choice in the other store.
+        try:
+            store.write_json(path, {})
+        except OSError as storage_error:
+            raise ReviewUnavailable from storage_error
         raise ReviewUnavailable from exc
     except store.LockTimeout as exc:
-        raise ReviewUnavailable from exc
-
-
-def _retire_selection(path: Path) -> None:
-    """A read-only directory can still hold a writable stale selection. Never follow links."""
-    try:
-        before = path.lstat()
-        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
-            return
-        flags = os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        with os.fdopen(os.open(path, flags), "wb") as stream:
-            opened = os.fstat(stream.fileno())
-            if os.path.samestat(before, opened) and opened.st_nlink == 1:
-                stream.truncate(0)
-    except OSError as exc:
         raise ReviewUnavailable from exc
 
 
@@ -141,16 +136,22 @@ def _register_selection(ctx, patch: str, record: dict, path: Path, root: Path, s
     current = store.read_json(path)
     if not select and (not isinstance(current, dict) or current.get("tree") != str(ctx.worktree_root)):
         return mergecheck.note_the_diff(ctx, patch, record=record)
-    # Prove selection storage is writable before changing Git registration.
+    # Retire the earlier selection even for an unavailable base or a read-only directory.
+    receipt = _receipt(path)
+    store.write_json(receipt, None)
     store.write_json(path, {})
-    if not mergecheck.note_the_diff(ctx, patch, record=record):
+    if not patch or not mergecheck.note_the_diff(ctx, patch, record=record):
         return False
     if not mergecheck._registered(ctx, patch, "", record):
         return False
     selection = {"tree": str(ctx.worktree_root), "common": str(ctx.common_dir), "patch": patch,
-                 "workspace": str(root), "comparison": mergecheck._comparison(ctx, record)}
+                 "workspace": str(root), "comparison": mergecheck._comparison(ctx, record),
+                 "id": uuid.uuid4().hex}
     store.write_json(path, selection)
     if store.read_json(path) != selection:
+        raise ReviewUnavailable
+    store.write_json(receipt, selection["id"])
+    if store.read_json(receipt) != selection["id"]:
         raise ReviewUnavailable
     return True
 
@@ -188,12 +189,18 @@ def _pinned_review(cwd: str, chat: str, agent: str, ending: bool):
 def _follows_selection(cwd: str, path: Path, selection) -> bool:
     # Only a start inside the selected workspace follows its explicit choice.
     # A stop belongs to the original reviewer even if the chat has moved.
-    if selection is None and not hostos.is_file(path):
+    if selection is None and not any(hostos.is_file(p) for p in (path, _receipt(path))):
         return False
     root = active(cwd)
     if not root or not corporate(cwd):
         return False
-    return not isinstance(selection, dict) or selection.get("workspace") in (None, str(root))
+    if not isinstance(selection, dict):
+        raise ReviewUnavailable
+    if selection.get("workspace") not in (None, str(root)):
+        return False
+    if not selection.get("id") or store.read_json(_receipt(path)) != selection["id"]:
+        raise ReviewUnavailable
+    return True
 
 
 def _selected_checkout(selection):

@@ -7,7 +7,7 @@ from unittest import mock
 
 from helpers import BIN, git, make_repo
 import test_corp_profile as corp
-from vibecode_bestway import mergecheck, pullrequest, store, workspace
+from vibecode_bestway import mergecheck, pullrequest, workspace
 
 
 class TestTarget(corp.CorpCase):
@@ -87,7 +87,7 @@ class TestTarget(corp.CorpCase):
         self.repo = second
         self.assertIn("blocking", self.diff("--check", ok=False))
 
-    def test_start_from_a_sibling_clone_uses_the_explicit_selection_even_on_identical_patches(self):
+    def identical_clones(self):
         first = self.repo
         second = self.outer / "second"
         git(["clone", "-q", str(first), str(second)], first)
@@ -96,6 +96,10 @@ class TestTarget(corp.CorpCase):
         named = self.diff("--base", "develop")
         self.repo = first
         self.assertEqual(named, self.diff("--base", "develop"))
+        return first, second, named
+
+    def test_start_from_a_sibling_clone_uses_the_explicit_selection_even_on_identical_patches(self):
+        first, second, named = self.identical_clones()
         self.repo = second
         brief = self.review("SubagentStart", "reader")
         self.assertIn(str(first), brief)
@@ -130,68 +134,64 @@ class TestTarget(corp.CorpCase):
         self.assertNotIn(str(first), brief)
 
     def test_read_only_lookup_of_registered_diff_does_not_rewrite_the_selection(self):
-        self.diff("--base", "develop")
-        ctx = self.ctx()
-        record = mergecheck._record_here(ctx)
-        patch = mergecheck.patch_of(ctx, record, ctx.head)
+        named = self.diff("--base", "develop")
+        path = workspace._review_path("office")
+        registered = mergecheck._reviews_file(self.ctx(), "topic")
+        before = [p.stat().st_mtime_ns for p in (path, registered)]
         for chat in ("office", "reader"):
-            with mock.patch.dict(os.environ, VBW_SESSION_ID=chat), mock.patch.object(
-                    store, "file_lock", side_effect=PermissionError):
-                self.assertTrue(workspace.register_review(ctx, patch, record, False))
+            with mock.patch.dict(os.environ, VBW_SESSION_ID=chat):
+                self.assertEqual(named, self.diff())
+        self.assertEqual(before, [p.stat().st_mtime_ns for p in (path, registered)])
 
-    def test_failed_selection_write_cannot_send_the_next_review_to_an_old_tree(self):
-        first = self.repo
-        self.diff("--base", "develop")
-        self.repo = self.outer / "second"
-        git(["clone", "-q", str(first), str(self.repo)], first)
-        git(["update-ref", "refs/remotes/origin/develop", "HEAD^"], self.repo)
-        ctx = self.ctx()
-        record = mergecheck._record_here(ctx, "develop")
-        patch = mergecheck.patch_of(ctx, record, ctx.head)
-        original = store.write_json
-
-        def fail_selection(path, *args, **kwargs):
-            if path == workspace._review_path("office"):
-                raise PermissionError
-            return original(path, *args, **kwargs)
-
-        with mock.patch.object(store, "write_json", fail_selection), self.assertRaises(workspace.ReviewUnavailable):
-            workspace.register_review(ctx, patch, record, True)
-        self.repo = self.outer
-        self.assertNotIn(str(first), self.review("SubagentStart", "reader"))
-        self.repo = ctx.worktree_root
-        self.assertTrue(self.diff("--base", "develop"))
-        self.repo = self.outer
-        self.assertIn(str(ctx.worktree_root), self.review("SubagentStart", "retry"))
-
-    def test_unwritable_lock_directory_cannot_leave_an_old_selection_active(self):
-        first = self.repo
-        self.diff("--base", "develop")
-        second = self.outer / "second"
-        git(["clone", "-q", str(first), str(second)], first)
-        git(["update-ref", "refs/remotes/origin/develop", "HEAD^"], second)
+    def test_failed_selection_cannot_send_the_next_review_to_an_old_tree(self):
+        first, second, named = self.identical_clones()
         self.repo = second
-        ctx = self.ctx()
-        record = mergecheck._record_here(ctx, "develop")
-        patch = mergecheck.patch_of(ctx, record, ctx.head)
-        with mock.patch.object(store, "file_lock", side_effect=PermissionError), self.assertRaises(
-                workspace.ReviewUnavailable):
-            workspace.register_review(ctx, patch, record, True)
-        self.repo = self.outer
-        self.assertNotIn(str(first), self.review("SubagentStart", "reader"))
+        self.assertIn("unavailable", self.diff("--base", "missing", ok=False))
+        self.check_failed_selection(first, second, named)
 
-    def test_retiring_a_selection_never_truncates_a_linked_file(self):
-        target = self.tmp / "unrelated"
-        target.write_text("unchanged")
-        alias = self.tmp / "alias"
-        os.link(target, alias)
-        workspace._retire_selection(alias)
-        self.assertEqual(target.read_text(), "unchanged")
-        alias.unlink()
-        if os.name != "nt":
-            alias.symlink_to(target)
-            workspace._retire_selection(alias)
-            self.assertEqual(target.read_text(), "unchanged")
+    def test_read_only_selection_storage_cannot_reactivate_an_older_clone(self):
+        first, second, named = self.identical_clones()
+        path = workspace._review_path("office")
+        self.repo = second
+        modes = {p: p.stat().st_mode for p in (path, path.parent, path.parent.parent)}
+        try:
+            path.chmod(0o400)
+            path.parent.chmod(0o500)
+            path.parent.parent.chmod(0o500)
+            if os.access(path.parent, os.W_OK):
+                self.skipTest("permissions cannot deny directory writes here")
+            for chat in ("office", "reader"):
+                with mock.patch.dict(os.environ, VBW_SESSION_ID=chat):
+                    self.assertEqual(named, self.diff())
+            self.assertIn("selection", self.diff("--base", "develop", ok=False))
+        finally:
+            for p, mode in reversed(list(modes.items())):
+                p.chmod(mode)
+        self.check_failed_selection(first, second, named)
+
+    def test_a_missing_confirmation_cannot_certify_an_older_selection(self):
+        first, second, named = self.identical_clones()
+        workspace._receipt(workspace._review_path("office")).unlink()
+        self.repo = second
+        self.check_failed_selection(first, second, named)
+
+    def test_a_missing_selection_cannot_use_the_callers_clone_with_the_same_patch(self):
+        first, second, named = self.identical_clones()
+        workspace._review_path("office").unlink()
+        self.repo = second
+        self.check_failed_selection(first, second, named)
+
+    def check_failed_selection(self, first, second, named):
+        brief = self.review("SubagentStart", "reader")
+        self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + named)
+        for self.repo in (first, second):
+            self.assertIn("verdict", self.diff("--check", ok=False))
+            self.assertNotIn(str(self.repo) + " | origin/", brief)
+        self.assertIn("selection unavailable", brief)
+        self.assertEqual(named, self.diff("--base", "develop"))
+        self.assertIn(str(second), self.review("SubagentStart", "retry"))
+        self.review("SubagentStop", "retry", "VERDICT: 0 blocking on " + named)
+        self.assertEqual(named, self.diff("--check"))
 
     def test_unwritable_selection_does_not_advertise_or_register_a_diff(self):
         path = workspace._review_path("office")
