@@ -764,14 +764,25 @@ def _corp_codex(ctx: GitContext) -> bool:
     return hookio.codex() and config.profile(ctx) == config.CORP
 
 
+def _ordinary_start(ctx: GitContext, agent_id: str, pinned: bool) -> bool:
+    return bool(agent_id) and not pinned and _corp_codex(ctx)
+
+
+def _keep_ordinary(held: dict, agent_id: str) -> None:
+    """Another chat may replace the starting diff while this agent reviews a sibling tree.
+    Keep as many ordinary identities as the branch's retained starts can hold."""
+    agents = [a for a in held.get("ordinary", []) if isinstance(a, str) and a != agent_id]
+    held["ordinary"] = (agents + [agent_id])[-(REVIEWS_KEPT ** 2):]
+
+
 def _without_diff(ctx: GitContext, agent_id: str, selection, record: dict) -> str:
     """A reviewer can start on clean trunk before it names a sibling worktree's diff."""
-    if agent_id and selection is None and _corp_codex(ctx) and not record.get("error"):
+    if not record.get("error") and _ordinary_start(ctx, agent_id, selection is not None):
         try:
             with store.guarded_json(_reviews_file(ctx, ctx.branch), default={}) as box:
                 held = box[0] if isinstance(box[0], dict) else {}
-                agents = [a for a in held.get("unassigned", []) if a != agent_id]
-                box[0] = {**held, "unassigned": (agents + [agent_id])[-REVIEWS_KEPT:]}
+                _keep_ordinary(held, agent_id)
+                box[0] = held
         except (store.LockTimeout, OSError):
             return "Could not register this reviewer. Restore access and start a fresh Git review."
     return record.get("error", "")
@@ -831,6 +842,8 @@ def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "", record=None, 
             scope = _comparison(ctx, record or {})
             if scope:
                 held["target"] = scope["base"]
+            elif _ordinary_start(ctx, agent_id, pinned):
+                _keep_ordinary(held, agent_id)
             began = _start_row(ctx, started.pop(patch, {}), scope, agent_id, pinned)
             box[0] = {**held, "branch": ctx.branch, "at": time.time(),
                       STARTED: _last({**started, patch: began})}
@@ -1134,7 +1147,7 @@ def _reviewers(ctx: GitContext, *, ordinary=False) -> frozenset[str]:
     """Reviewer starts in this clone. An explicit comparison cannot endorse a sibling diff."""
     agents = set()
     for held in _review_files(ctx):
-        agents.update(held.get("unassigned") or [])
+        agents.update(str(agent) for agent in held.get("ordinary") or [])
         for row in _kept(held, STARTED).values():
             if not ordinary or not row.get("comparison"):
                 agents.update(str(agent) for agent in row.get("agents") or [])

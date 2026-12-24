@@ -171,27 +171,28 @@ class TestTarget(corp.CorpCase):
         git(["worktree", "add", "-qb", "side", str(target), "topic"], start)
         self.repo = target
         self.change("side")
-        for branch in ("topic", "clean", "detached"):
+        for branch in ("topic", "clean", "detached", "retarget"):
             self.repo = start
             if branch == "clean":
                 git(["switch", "-qc", "clean", "origin/master"], start)
             if branch == "detached":
                 git(["switch", "--detach", "HEAD"], start)
-            for via in ("stop", "wait"):
-                agent = branch + via
+            if branch == "retarget":
+                git(["switch", "topic"], start)
+            self.review("SubagentStart", branch + "stop")
+            self.review("SubagentStart", branch + "wait")
+            self.repo = target
+            reply = "VERDICT: 2 blocking on " + self.diff()
+            self.repo = start
+            if branch == "retarget":
+                with mock.patch.dict(os.environ, VBW_SESSION_ID="other-chat"):
+                    self.diff("--base", "master")
+            self.review("SubagentStop", branch + "stop", reply)
+            self.waited(branch + "wait", reply)
+            self.repo = target
+            rows = mergecheck._review_data(self.ctx()).get(mergecheck.VERDICTS, {})
+            for agent in (branch + "stop", branch + "wait"):
                 with self.subTest(agent=agent):
-                    self.repo = start
-                    self.review("SubagentStart", agent)
-                    self.repo = target
-                    named = self.diff()
-                    self.repo = start
-                    reply = "VERDICT: 2 blocking on " + named
-                    if via == "stop":
-                        self.review("SubagentStop", agent, reply)
-                    else:
-                        self.waited(agent, reply)
-                    self.repo = target
-                    rows = mergecheck._review_data(self.ctx()).get(mergecheck.VERDICTS, {})
                     self.assertIn((agent, 2), [(r["agent"], r["blocking"]) for r in rows.values()])
 
     def test_lost_pin_cannot_borrow_another_local_reviewers_registration(self):
