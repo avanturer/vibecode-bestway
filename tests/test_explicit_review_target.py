@@ -107,6 +107,41 @@ class TestTarget(corp.CorpCase):
         self.repo = tree
         self.assertIn("verdict", self.diff("--check", ok=False))
 
+    def test_full_selection_ends_when_the_reviewer_starts(self):
+        tree = self.full_tree("feature")
+        self.diff("--base", "develop")
+        self.repo = self.main_root
+        self.assertIn(str(tree), self.review("SubagentStart", "selected"))
+        self.change("auth.py")
+        named = self.diff()
+        self.assertIn(named, self.review("SubagentStart", "ordinary"))
+        self.review("SubagentStop", "ordinary", "VERDICT: 0 blocking on " + named)
+        self.finish("selected", 0)
+        self.assertTrue(mergecheck._review_data(self.ctx()).get(mergecheck.VERDICTS))
+        self.repo = tree
+        self.assertTrue(self.diff("--check"))
+
+    def test_full_requires_a_session_at_start_even_in_the_selected_tree(self):
+        self.full_tree("feature")
+        named = self.diff("--base", "develop")
+        self.event("codex", "subagent-brief", "SubagentStart", agent_type="independent-reviewer",
+                   agent_id="unknown", session_id="")
+        self.review("SubagentStop", "unknown", "VERDICT: 0 blocking on " + named)
+        self.assertIn("verdict", self.diff("--check", ok=False))
+
+    def test_full_restoring_the_base_cannot_revive_a_superseded_verdict(self):
+        self.full_tree("feature")
+        original = git(["rev-parse", "origin/develop"], self.repo)
+        for agent, base, blocking in (("old", original, 1), ("new", "topic", 0)):
+            git(["update-ref", "refs/remotes/origin/develop", base], self.repo)
+            self.diff("--base", "develop")
+            self.review("SubagentStart", agent)
+            self.finish(agent, blocking)
+        self.assertTrue(self.diff("--check"))
+        git(["update-ref", "refs/remotes/origin/develop", original], self.repo)
+        self.assertIn("base", self.diff("--check", ok=False))
+        self.assertIn(mergecheck.UNREVIEWED, " ".join(pullrequest.blockers(self.ctx(), "develop")))
+
     def test_from_the_workspace_to_the_selected_checkout(self):
         default = self.diff()
         branch = self.repo

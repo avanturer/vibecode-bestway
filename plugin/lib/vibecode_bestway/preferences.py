@@ -150,7 +150,7 @@ def _known_main(ctx: GitContext, root: Path) -> bool:
     if existing is not None:
         if _changed_volume(existing, saved, prefix):
             raise Refused(f"{UNAVAILABLE} Main checkout filesystem ID changed. In the original main "
-                          "checkout run vbw memory reverify PATH with an existing linked worktree path.")
+                          "checkout run vbw memory reverify PATH with a linked worktree predating the binding.")
         return bool(prefix and saved and existing == prefix + saved)
     if saved is None and _claim_main(ctx, marker, expected):
         saved = expected
@@ -166,14 +166,17 @@ def _changed_volume(existing: bytes | None, saved: bytes | None, prefix: bytes) 
             and rest == inode + b":" + saved and bool(re.fullmatch(rb"[0-9]+:" + inode, saved)))
 
 
-def _linked_checkout(ctx: GitContext, linked: str) -> bool:
+def _linked_checkout(ctx: GitContext, linked: str, proof: Path) -> bool:
+    """A link made after copying the binding cannot attest to the original location."""
     try:
         other = gitctx.resolve(linked)
         trees = gitctx.worktree_paths(ctx)
     except gitctx.GitError:
         return False
+    link = (other.worktree_root / ".git").lstat()
     return (other.is_worktree and other.common_dir == ctx.common_dir
-            and trees[:1] == [ctx.worktree_root] and other.worktree_root in trees[1:])
+            and trees[:1] == [ctx.worktree_root] and other.worktree_root in trees[1:]
+            and stat.S_ISREG(link.st_mode) and link.st_ctime_ns < proof.stat().st_mtime_ns)
 
 
 def _reverify(ctx: GitContext, linked: str) -> None:
@@ -188,8 +191,8 @@ def _reverify(ctx: GitContext, linked: str) -> None:
         prefix = _volume_prefix(root)
         if not saved or not _changed_volume(_binding(proof, 128), saved, prefix):
             raise Refused("No matching prior filesystem binding. Verify the original checkout.")
-        if not _linked_checkout(ctx, linked):
-            raise Refused("Use an existing linked worktree of this main checkout.")
+        if not _linked_checkout(ctx, linked, proof):
+            raise Refused("Use a linked worktree of this checkout that predates the saved filesystem binding.")
         _protocol(root)
         store.atomic_write(proof, prefix + saved)
         if not _known_main(ctx, root):

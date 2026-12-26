@@ -521,7 +521,15 @@ def _route(ctx: GitContext, record: dict[str, Any], diff: _Diff, branch: str, pa
     reviewer's verdict naming it as it stands: after a review of the branch came back, one of what
     changed since (`_since_the_last_review`)."""
     merge = replace(ctx, branch=branch, head=diff.head)
-    if patch and _named(merge, record, patch):
+    held = _review_data(merge)
+    if held.get("target"):
+        base = record.get("into") or record.get("base")
+        current = _target_record(merge, base, record)
+        problem = current.get("error") or _comparison_problem(merge, current, patch, held, merging=True)
+        if problem:
+            judged.problems.append(f"{UNREVIEWED}: {problem} Rerun vbw diff-id --base BRANCH before review.")
+        return
+    if patch and any(row.get("patch") == patch and row.get(NAMED) for row in _kept(held, VERDICTS).values()):
         return
     why = _why_the_full_path(ctx, diff, branch)
     if not why:
@@ -993,7 +1001,10 @@ def comparison_line(ctx: GitContext, record: dict, patch: str) -> str:
 
 def review_problem(ctx: GitContext, record: dict, patch: str) -> str:
     """Check the latest independent verdict against the exact selected comparison."""
-    data = _review_data(ctx)
+    return _comparison_problem(ctx, record, patch, _review_data(ctx), merging=False)
+
+
+def _comparison_problem(ctx: GitContext, record: dict, patch: str, data: dict, *, merging: bool) -> str:
     if not data.get("target"):
         return "Select the review base with vbw diff-id --base BRANCH."
     if data["target"] != record.get("base"):
@@ -1006,25 +1017,11 @@ def review_problem(ctx: GitContext, record: dict, patch: str) -> str:
         return "HEAD changed since review. Review the current commit."
     if latest["comparison"] != _comparison(ctx, record) or latest["patch"] != patch:
         return "Review base or diff changed. Review the current comparison."
-    if latest["blocking"]:
+    # At merge, blocking_review handles findings and the founder's explicit acceptance.
+    if latest["blocking"] and not merging:
         return "The independent verdict has blocking findings."
     return ""
 
-
-def _named(ctx: GitContext, record: dict[str, Any], patch: str) -> bool:
-    """An explicit comparison must still match both tips even when the patch survived a rebase."""
-    held = _review_data(ctx)
-    target = held.get("target")
-    scope = {}
-    if target:
-        if target != (record.get("into") or record.get("base")):
-            return False
-        current = _target_record(ctx, target, record)
-        if current.get("error"):
-            return False
-        scope = _comparison(ctx, current)
-    return any(row.get("patch") == patch and row.get("comparison", {}) == scope and row.get(NAMED)
-               for row in _kept(held, VERDICTS).values())
 
 def _reviews_file(ctx: GitContext, branch: str):
     """Where the reviews of `branch` are kept: what each began on and came back with."""

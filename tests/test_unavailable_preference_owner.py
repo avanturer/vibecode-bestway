@@ -147,15 +147,14 @@ class TestUnknownOwner(shared.RepoCase):
     def test_changed_device_and_volume_need_a_live_link_back_to_the_main_checkout(self) -> None:
         import shutil
 
-        self.call("set", "old", "0", "--pin", body="Keep this rule")
         linked = self.sibling()
+        self.call("set", "old", "0", "--pin", body="Keep this rule")
         root = self.repo
         prefs = preferences.path(self.ctx())
         proof = prefs.with_suffix(".volume")
         if not proof.exists():
             self.skipTest("No filesystem identity")
-        original = proof.read_bytes()
-        volume, inode, device, _ = original.split(b":")
+        volume, inode, device, _ = proof.read_bytes().split(b":")
         marker = f"{int(device) + 1}:{int(inode)}".encode()
         stale = f"{int(volume) + 1}:{int(inode)}:".encode() + marker
         prefs.with_suffix(".main").write_bytes(marker)
@@ -170,9 +169,13 @@ class TestUnknownOwner(shared.RepoCase):
         shutil.copytree(root, copy)
         copied = copy / ".git" / prefs.name
         same_inode = str(copy.stat().st_ino).encode()
-        copied.with_suffix(".main").write_bytes(marker.replace(b":" + inode, b":" + same_inode))
-        copied.with_suffix(".volume").write_bytes(stale.replace(b":" + inode, b":" + same_inode))
+        copied_marker = f"{int(device) + 1}:".encode() + same_inode
+        copied.with_suffix(".main").write_bytes(copied_marker)
+        copied.with_suffix(".volume").write_bytes(b":".join((str(int(volume) + 1).encode(), same_inode, copied_marker)))
         self.assertIn("linked worktree", self.call("reverify", str(linked), cwd=copy, ok=False))
+        new = self.tmp / "new link"
+        git(["worktree", "add", "--detach", str(new), "HEAD"], copy)
+        self.call("reverify", str(new), cwd=copy, ok=False)
         proof.write_bytes(stale + b"x")
         self.call("reverify", str(linked), ok=False)
         self.assertEqual(proof.read_bytes(), stale + b"x")

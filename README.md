@@ -564,7 +564,8 @@ have independent lifetimes. Preferences never authorize an action.
 If both filesystem identifiers change after a restart, Bestway keeps the
 preferences locked. In the original main checkout, run
 `vbw memory reverify PATH` with the path to a linked worktree you already
-used before the restart. Git must still link that tree back to this clone,
+had when the filesystem binding was saved. Its Git link must predate the
+binding and still point back to this clone,
 and the saved directory inode and ownership records must agree. This updates
 only the filesystem binding. If you have no such worktree, keep the records
 intact and verify the original checkout before proceeding.
@@ -797,7 +798,8 @@ In the PR worktree, verify that HEAD matches the PR, then run
 `vbw diff-id --base BRANCH` in the lead chat. Use the branch name without
 `origin/`. Send the checkout path, base SHA, HEAD, patch and the new REVIEW-ID
 to a fresh independent reviewer. The chat can start in another checkout of
-the same clone. Start that reviewer before selecting another worktree.
+the same clone. Each selection is for one reviewer. Start that reviewer
+before selecting another worktree.
 Use the REVIEW-ID in the verdict. The short patch ID alone cannot certify
 an explicit selection. If selection fails or the ID is missing, verify the
 Codex session and storage, then repeat the selection before starting review.

@@ -149,8 +149,10 @@ def review_context(event: hookio.HookEvent):
     """Pin each Codex reviewer to its own start, even across simultaneous clones."""
     cwd = event.cwd or os.getcwd()
     chat = str(event.raw.get("session_id") or "")
-    if not (hookio.codex() and event.agent_type == "independent-reviewer" and chat and event.agent_id):
+    if not hookio.codex() or event.agent_type != "independent-reviewer":
         return hookio.repo(cwd), None
+    if not chat.strip() or not event.agent_id.strip():
+        raise ReviewUnavailable
     return _pinned_review(cwd, chat, event.agent_id, event.event_name == "SubagentStop")
 
 
@@ -167,12 +169,22 @@ def _pinned_review(cwd: str, chat: str, agent: str, ending: bool):
         if ending:
             hostos.unlink(pin)
         else:
-            store.write_json(pin, selection)
-            if store.read_json(pin) != selection:
-                raise ReviewUnavailable
+            _pin_selection(path, pin, selection, quick.profile(str(ctx.common_dir)) == quick.FULL)
         return ctx, selection
-    except (OSError, ValueError, hookio.NotApplicable) as exc:
+    except (OSError, ValueError, hookio.NotApplicable, store.LockTimeout) as exc:
         raise ReviewUnavailable from exc
+
+
+def _pin_selection(path: Path, pin: Path, selection: dict, consume: bool) -> None:
+    """Never consume a newer selection issued while the checkout was being verified."""
+    with store.file_lock(path.with_suffix(".lock")):
+        if store.read_json(path) != selection:
+            raise ReviewUnavailable
+        store.write_json(pin, selection)
+        if store.read_json(pin) != selection:
+            raise ReviewUnavailable
+        if consume:
+            hostos.unlink(path)
 
 
 def _follows_selection(cwd: str, path: Path, selection) -> bool:
