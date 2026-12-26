@@ -21,11 +21,12 @@ answers nothing, or every merge of an unreadable repository is refused.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import os
 import re
 import subprocess
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import config, hostos, projectfiles, redact, sqlscan, store, testcount
@@ -210,16 +211,13 @@ def judge(ctx: GitContext, record: dict[str, Any], base: str, branch: str, sessi
     `transcript_path` are the merging chat's, whose founder's words are read back first."""
     judged = Judged()
     diff = _diff_of(ctx, record, base, branch)
-    if not diff.head:
-        return judged
-    green = not_green_at(ctx, branch, diff.head)
-    if green:
+    patch = patch_of(ctx, record, diff.head) if diff.head and diff.trunk else ""
+    if diff.head and (green := not_green_at(ctx, branch, diff.head)):
         judged.problems.append(green)
-    if diff.trunk:
-        patch = patch_of(ctx, record, diff.head)
+    if diff.head and diff.trunk:
         _since_the_word(ctx, record, diff.head, patch, judged)
-        _route(ctx, record, diff, branch, patch, judged)
         _founders_word_on(ctx, record, diff, session_id, transcript_path, judged)
+    _route(ctx, record, diff, branch, patch, judged)
     return judged
 
 
@@ -520,7 +518,16 @@ def _route(ctx: GitContext, record: dict[str, Any], diff: _Diff, branch: str, pa
     """A diff past the short path, or one that changes a test (`freeze.changed_tests`), needs a
     reviewer's verdict naming it as it stands: after a review of the branch came back, one of what
     changed since (`_since_the_last_review`)."""
-    if patch and patch in _named(ctx, branch):
+    merge = replace(ctx, branch=branch, head=diff.head)
+    held = _review_data(merge)
+    if held.get("target"):
+        problem = _selected_merge_problem(merge, record, patch, held)
+        if problem:
+            judged.problems.append(f"{UNREVIEWED}: {problem} Rerun vbw diff-id --base BRANCH before review.")
+        return
+    if not diff.head or not diff.trunk:
+        return
+    if patch and any(row.get("patch") == patch and row.get(NAMED) for row in _kept(held, VERDICTS).values()):
         return
     why = _why_the_full_path(ctx, diff, branch)
     if not why:
@@ -745,11 +752,9 @@ def _hand_over_findings(ctx: GitContext, branch: str, since: _Since | None) -> s
     who is pointed there when they outgrow the brief; "" where there are none or the write
     failed. One file a branch, written again at each start: every reviewer of it reads the same
     newest verdict."""
-    from . import evidence
-
     if since is None or not since.findings:
         return ""
-    path = store.tier_b(ctx, REVIEWS_DIR, f"{evidence._record_name(branch)}.findings.md")
+    path = _reviews_file(ctx, branch).with_suffix(".findings.md")
     try:
         store.ensure_dir(path.parent)
         store.atomic_write(path, since.findings + "\n")
@@ -758,14 +763,14 @@ def _hand_over_findings(ctx: GitContext, branch: str, since: _Since | None) -> s
     return str(path)
 
 
-def _corp_codex(ctx: GitContext) -> bool:
+def _codex_review_tracking(ctx: GitContext) -> bool:
     from . import hookio
 
-    return hookio.codex() and config.profile(ctx) == config.CORP
+    return hookio.codex() and config.profile(ctx) in (config.FULL, config.CORP)
 
 
 def _ordinary_start(ctx: GitContext, agent_id: str, pinned: bool) -> bool:
-    return bool(agent_id) and not pinned and _corp_codex(ctx)
+    return bool(agent_id) and not pinned and _codex_review_tracking(ctx)
 
 
 def _keep_ordinary(held: dict, agent_id: str) -> None:
@@ -992,7 +997,17 @@ def comparison_line(ctx: GitContext, record: dict, patch: str) -> str:
 
 def review_problem(ctx: GitContext, record: dict, patch: str) -> str:
     """Check the latest independent verdict against the exact selected comparison."""
-    data = _review_data(ctx)
+    return _comparison_problem(ctx, record, patch, _review_data(ctx), merging=False)
+
+
+def _selected_merge_problem(ctx: GitContext, record: dict, patch: str, held: dict) -> str:
+    """The merge may run on a different branch and the target may have disappeared."""
+    base = record.get("into") or record.get("base")
+    current = _target_record(ctx, base, record)
+    return current.get("error") or _comparison_problem(ctx, current, patch, held, merging=True)
+
+
+def _comparison_problem(ctx: GitContext, record: dict, patch: str, data: dict, *, merging: bool) -> str:
     if not data.get("target"):
         return "Select the review base with vbw diff-id --base BRANCH."
     if data["target"] != record.get("base"):
@@ -1005,23 +1020,25 @@ def review_problem(ctx: GitContext, record: dict, patch: str) -> str:
         return "HEAD changed since review. Review the current commit."
     if latest["comparison"] != _comparison(ctx, record) or latest["patch"] != patch:
         return "Review base or diff changed. Review the current comparison."
-    if latest["blocking"]:
+    # At merge, blocking_review handles findings and the founder's explicit acceptance.
+    if latest["blocking"] and not merging:
         return "The independent verdict has blocking findings."
     return ""
 
-
-def _named(ctx: GitContext, branch: str) -> set[str]:
-    """The diffs of `branch` a reviewer's verdict named (card 0102). A start is no review: a plan
-    reviewer started in the tree read no diff, and one whose reply never came read nothing known."""
-    held = store.read_json(_reviews_file(ctx, branch), default={})
-    rows = _kept(held, VERDICTS).values() if isinstance(held, dict) else []
-    return {str(row.get("patch")) for row in rows if row.get(NAMED)}
 
 def _reviews_file(ctx: GitContext, branch: str):
     """Where the reviews of `branch` are kept: what each began on and came back with."""
     from . import evidence
 
-    return store.tier_b(ctx, REVIEWS_DIR, f"{evidence._record_name(branch)}.json")
+    # Old names flatten slashes, so feature/a and feature-a shared one file.
+    # Keep an existing record only for its owner. No old name contains @.
+    folder = store.tier_b(ctx, REVIEWS_DIR)
+    current = folder / ("@" + hashlib.sha256(os.fsencode(branch)).hexdigest() + ".json")
+    if hostos.exists(current):
+        return current
+    legacy = folder / f"{evidence._record_name(branch)}.json"
+    saved = store.read_json(legacy)
+    return legacy if isinstance(saved, dict) and saved.get("branch") == branch else current
 
 
 def _kept(held: dict[str, Any], key: str) -> dict[str, dict[str, Any]]:
@@ -1084,7 +1101,7 @@ def _matches_selection(ctx, began: dict, patch: str, agent_id: str, selection) -
     if selection is None:
         if agent_id in began.get("pinned", []):
             return False
-        if agent_id in began.get("agents", []) or not _corp_codex(ctx):
+        if agent_id in began.get("agents", []) or not _codex_review_tracking(ctx):
             return True
         return not began.get("comparison") and agent_id in _reviewers(ctx, ordinary=True)
     comparison = _comparison(ctx, _record_here(ctx))

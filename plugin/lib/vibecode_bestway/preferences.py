@@ -98,7 +98,9 @@ def _binding(file: Path, limit: int) -> bytes | None:
     return data if len(data) <= limit else b""
 
 
-def _claim_main(marker: Path, expected: bytes) -> bool:
+def _claim_main(ctx: GitContext, marker: Path, expected: bytes) -> bool:
+    if ctx.is_worktree or not config.enforcing(ctx)[0]:
+        return False
     # Older hosts use exclusive creation too. Never rename over a racing owner.
     try:
         fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -115,13 +117,13 @@ def _volume_prefix(root: Path) -> bytes:
     return f"{volume}:{inode}:".encode() if volume and inode else b""
 
 
-def _remember_volume(proof: Path, identity: bytes) -> bool:
+def _remember_binding(proof: Path, identity: bytes, *, moved: bool = False) -> bool:
     # Only called after an exact legacy match. Publication is optional on
     # read-only mounts, but an existing conflicting proof must still veto it.
     try:
         with store.file_lock(proof.with_suffix(".binding-lock")):
-            bound = _binding(proof, len(identity))
-            if bound is not None:
+            bound = _binding(proof, 8192)
+            if bound is not None and not (moved and bound.partition(b"\0")[0] == identity.partition(b"\0")[0]):
                 return bound == identity
             store.atomic_write(proof, identity)
             return True
@@ -135,26 +137,75 @@ def _remember_volume(proof: Path, identity: bytes) -> bool:
         return _binding(proof, len(identity)) in (None, identity)
 
 
+def _location(root: Path, marker: Path, saved: bytes) -> bytes:
+    """The device and volume may both change. The checkout and its Git metadata must survive."""
+    inodes = f"{marker.parent.stat().st_ino}:{marker.stat().st_ino}".encode()
+    return saved + b":" + inodes + b"\0" + os.fsencode(root)
+
+
 def _known_main(ctx: GitContext, root: Path) -> bool:
     marker = path(ctx).with_suffix(".main")
     expected = _main_identity(root)
-    limit = max(64, len(expected))
-    saved = _binding(marker, limit)
-    # Device numbers can change after a WSL restart. Keep the original marker
-    # readable by older hosts and bind the volume and inode to its exact bytes.
+    saved = _binding(marker, max(64, len(expected)))
     proof = marker.with_suffix(".volume")
     prefix = _volume_prefix(root)
-    existing = _binding(proof, len(prefix) + limit)
-    if existing is not None:
-        return bool(prefix and saved and existing == prefix + saved)
-    if saved is None:
-        if ctx.is_worktree or not config.enforcing(ctx)[0]:
+    existing = _binding(proof, 128)
+    if existing is None:
+        if saved is None and _claim_main(ctx, marker, expected):
+            saved = expected
+        if saved != expected or (prefix and not _remember_binding(proof, prefix + expected)):
             return False
-        if not _claim_main(marker, expected):
-            return False
-    elif saved != expected:
+    elif not _matches_volume(existing, saved, prefix):
         return False
-    return not prefix or _remember_volume(proof, prefix + expected)
+    if prefix and not ctx.is_worktree:
+        _remember_location(root, marker, saved)
+    return True
+
+
+def _remember_location(root: Path, marker: Path, saved: bytes) -> None:
+    location = marker.with_suffix(".location")
+    expected = _location(root, marker, saved)
+    if _binding(location, 8192) == expected:
+        return
+    _remember_binding(location, expected, moved=True)
+
+
+def _matches_volume(existing: bytes, saved: bytes | None, prefix: bytes) -> bool:
+    if _changed_volume(existing, saved, prefix):
+        raise Refused(f"{UNAVAILABLE} Main checkout filesystem ID changed. "
+                      "Run vbw memory reverify in the original main checkout.")
+    return bool(prefix and saved and existing == prefix + saved)
+
+
+def _changed_volume(existing: bytes | None, saved: bytes | None, prefix: bytes) -> bool:
+    if not existing or not saved or not prefix:
+        return False
+    volume, inode, _ = prefix.split(b":")
+    old, _, rest = existing.partition(b":")
+    return (old != volume and bool(re.fullmatch(rb"-?[1-9][0-9]*", old))
+            and rest == inode + b":" + saved and bool(re.fullmatch(rb"[0-9]+:" + inode, saved)))
+
+
+def _reverify(ctx: GitContext) -> None:
+    """A copied clone cannot establish its own recovery evidence after a mismatch."""
+    root = ctx.worktree_root
+    if ctx.is_worktree or root / ".git" != ctx.common_dir or not config.enforcing(ctx)[0]:
+        raise Refused("Run reverify in the enabled original main checkout.")
+    marker = path(ctx).with_suffix(".main")
+    proof = marker.with_suffix(".volume")
+    with store.file_lock(proof.with_suffix(".binding-lock")):
+        saved = _binding(marker, 64)
+        prefix = _volume_prefix(root)
+        if not saved or not _changed_volume(_binding(proof, 128), saved, prefix):
+            raise Refused("No matching prior filesystem binding. Verify the original checkout.")
+        expected = _location(root, marker, saved)
+        if _binding(marker.with_suffix(".location"), len(expected)) != expected:
+            raise Refused("No matching prior checkout record. Keep the files intact. "
+                          "Recover verified rules from a trusted backup in a fresh clone.")
+        _protocol(root)
+        store.atomic_write(proof, prefix + saved)
+        if _binding(proof, 128) != prefix + saved:
+            raise Refused(UNAVAILABLE)
 
 
 def _main_protocol(ctx: GitContext) -> bytes | None:
@@ -370,6 +421,7 @@ def parser(memory: argparse.ArgumentParser) -> None:
     find.add_argument("--page", type=int, default=1)
     actions.add_parser("retired", help="keys and revisions hidden by a project protocol or expiry")
     actions.add_parser("get").add_argument("key")
+    actions.add_parser("reverify", help="verify a changed filesystem ID in the original main checkout")
     forget = actions.add_parser("forget")
     save = actions.add_parser("set", help="read one edited preference from stdin, replacing all fields")
     for action in (save, forget):
@@ -421,6 +473,10 @@ def _save(ctx: GitContext, args: argparse.Namespace) -> Entry:
 
 def run(ctx: GitContext, args: argparse.Namespace) -> int:
     try:
+        if args.action == "reverify":
+            _reverify(ctx)
+            print("Main checkout verified. Preferences unchanged.")
+            return 0
         if args.action == "retired":
             _retired(ctx)
             return 0

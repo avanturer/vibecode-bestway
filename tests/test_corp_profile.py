@@ -44,7 +44,7 @@ class CorpCase(CodexCase):
                 return {}
         p = subprocess.run([sys.executable, str(BIN / gate), "--host=" + host] if host == "codex"
                            else [sys.executable, str(BIN / gate)], cwd=self.repo,
-                           input=json.dumps(dict(cwd=str(self.repo), session_id="office",
+                           input=json.dumps(dict(cwd=str(self.repo), session_id=event.pop("session_id", "office"),
                                                  hook_event_name=name, **event)),
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -344,10 +344,17 @@ class TestCorp(CorpCase):
                     return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
 
                 before = git(["rev-parse", "HEAD"], self.repo)
-                match = re.search(r"\+(?:commit|publish) [a-f0-9]{12}", preview())
+                prompt = preview()
+                self.assertIn("plain text", prompt)
+                self.assertIn("suggested replies", prompt)
+                match = re.search(r"(?m)^\+(?:commit|publish) [a-f0-9]{12}$", prompt)
                 self.assertIsNotNone(match)
                 code = match.group()
                 self.assertTrue(code.startswith(word))
+                self.approve(host, f"`{code}`")
+                retry = preview()
+                self.assertNotIn(code, retry)
+                self.assertIn("backticks", retry)
                 self.approve(host, f"<answer>{code}</answer>")
                 self.assertNotIn(code, preview())
                 code = self.challenge(host, command, word=word[1:])
@@ -477,6 +484,7 @@ class TestCorp(CorpCase):
         for tool, args in (
             ("codex_app__update_up_next", {"status": "Waiting", "history_summary": "Checked"}),
             ("codex_app__update_up_next", {"status": None}),
+            ("mcp__codex_app__update_up_next", {"status": "Checking", "history_summary": "Validation pending"}),
             ("mcp__codex_app__update_up_next", {"status": "Ready", "result_ready": True}),
             ("mcp__codex_app__update_up_next", {"status": None}),
             ("goals__create_goal", {"objective": "Inspect", "token_budget": 100}),
@@ -486,6 +494,7 @@ class TestCorp(CorpCase):
             self.assertNotEqual(result.get("permissionDecision"), "deny", result)
             for host, name, fields in (
                 ("claude", tool, args),
+                ("codex", "other__" + tool.split("__")[-1], args),
                 ("codex", "mcp__other__" + tool.split("__")[-1], args),
                 ("codex", tool, dict(args, threadId="other")),
             ):

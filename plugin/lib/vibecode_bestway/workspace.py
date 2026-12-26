@@ -94,10 +94,18 @@ class ReviewUnavailable(Exception):
     """The selected comparison cannot safely be used for a Git verdict."""
 
 
+def _review_root(cwd: str) -> Path | None:
+    """Full reviews stay inside one clone. Only corp links a non-Git parent folder."""
+    common = hookio.common_dir_of(cwd)
+    if common and quick.profile(str(common)) == quick.FULL:
+        return common
+    return active(cwd) if corporate(cwd) else None
+
+
 def _review_location(ctx, explicit: bool):
     chat = os.environ.get(hookio.SESSION_ENV) or os.environ.get("CODEX_THREAD_ID")
     tree = str(ctx.worktree_root)
-    root = active(tree) if explicit and chat and corporate(tree) else None
+    root = _review_root(tree) if explicit and chat else None
     return (_review_path(chat), root) if root else (None, None)
 
 
@@ -141,8 +149,10 @@ def review_context(event: hookio.HookEvent):
     """Pin each Codex reviewer to its own start, even across simultaneous clones."""
     cwd = event.cwd or os.getcwd()
     chat = str(event.raw.get("session_id") or "")
-    if not (hookio.codex() and event.agent_type == "independent-reviewer" and chat and event.agent_id):
+    if not hookio.codex() or event.agent_type != "independent-reviewer":
         return hookio.repo(cwd), None
+    if not chat.strip() or not event.agent_id.strip():
+        raise ReviewUnavailable
     return _pinned_review(cwd, chat, event.agent_id, event.event_name == "SubagentStop")
 
 
@@ -159,17 +169,27 @@ def _pinned_review(cwd: str, chat: str, agent: str, ending: bool):
         if ending:
             hostos.unlink(pin)
         else:
-            store.write_json(pin, selection)
-            if store.read_json(pin) != selection:
-                raise ReviewUnavailable
+            _pin_selection(path, pin, selection, quick.profile(str(ctx.common_dir)) == quick.FULL)
         return ctx, selection
-    except (OSError, ValueError, hookio.NotApplicable) as exc:
+    except (OSError, ValueError, hookio.NotApplicable, store.LockTimeout) as exc:
         raise ReviewUnavailable from exc
 
 
+def _pin_selection(path: Path, pin: Path, selection: dict, consume: bool) -> None:
+    """Never consume a newer selection issued while the checkout was being verified."""
+    with store.file_lock(path.with_suffix(".lock")):
+        if store.read_json(path) != selection:
+            raise ReviewUnavailable
+        store.write_json(pin, selection)
+        if store.read_json(pin) != selection:
+            raise ReviewUnavailable
+        if consume:
+            hostos.unlink(path)
+
+
 def _follows_selection(cwd: str, path: Path, selection) -> bool:
-    root = active(cwd)
-    if not root or not corporate(cwd):
+    root = _review_root(cwd)
+    if not root:
         return False
     if selection is None and not hostos.is_file(path):
         return _local_review(cwd)
@@ -198,8 +218,8 @@ def _selected_checkout(selection):
     if not isinstance(selection, dict) or not isinstance(selection.get("tree"), str) or not selection.get("id"):
         raise ReviewUnavailable
     tree = selection["tree"]
-    root = active(tree)
-    if not root or str(root) != selection.get("workspace") or not corporate(tree):
+    root = _review_root(tree)
+    if not root or str(root) != selection.get("workspace"):
         raise ReviewUnavailable
     ctx = hookio.repo(tree)
     if str(ctx.worktree_root) != tree or str(ctx.common_dir) != selection.get("common"):
