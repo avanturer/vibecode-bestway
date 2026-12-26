@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.11.1
+
+- In full mode, Codex explains how to approve a merge in chat before asking.
+  Desktop button replies cannot be distinguished from pasted text. The merge
+  gate now explains why retrying after a click cannot grant approval (#589).
+
 ## v4.11.0
 
 - In full, Codex reviewers can start in the parent checkout and review a

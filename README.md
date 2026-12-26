@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.11.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.11.1-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -469,6 +469,11 @@ messages, and each is **spent when it is used**, never a standing grant.
 | `+merge` | merging the pull requests this chat has open, and those it named to you or showed you by number since your last message, drafts aside | each of them once; with none of either, the next merge |
 | `+release` | promoting to production | one promotion |
 | `+migration` | destructive DDL in a migration | one migration |
+
+**In Codex Desktop, send +merge as a plain chat message.** The plugin sees a
+button reply as text that someone could also paste. Selecting an option or
+retrying the merge after a click cannot grant approval. Check the list of
+pull requests first, since one message can approve several.
 
 One more word grants nothing: `+nopr` says you want no pull request for the branch this chat is
 on, and the Stop gate stops asking for one there. A branch the chat moves to later is asked about
