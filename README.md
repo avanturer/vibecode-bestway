@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.10.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.11.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -561,6 +561,14 @@ of a project protocol, `vbw memory retired` lists the old keys and revisions
 for erasure. Resolve differences between worktrees before editing notes. Backups and chat history
 have independent lifetimes. Preferences never authorize an action.
 
+If both filesystem identifiers change after a restart, Bestway keeps the
+preferences locked. In the original main checkout, run
+`vbw memory reverify PATH` with the path to a linked worktree you already
+used before the restart. Git must still link that tree back to this clone,
+and the saved directory inode and ownership records must agree. This updates
+only the filesystem binding. If you have no such worktree, keep the records
+intact and verify the original checkout before proceeding.
+
 ### Checks run locally, not on someone's meter
 
 Your first session in full installs a **pre-push hook** that runs your own `make check`, or your
@@ -781,6 +789,22 @@ after compaction, even outside Git. Repository state, worktrees, commits and mer
 require a repository. Host permissions still apply. Without a test runner use a build or
 reproducible user scenario where allowed. Missing required checks or independent review
 remain unverified.
+
+### Recovering a linked Codex review in full
+
+For an existing PR, check its actual target branch and fetch it from origin.
+In the PR worktree, verify that HEAD matches the PR, then run
+`vbw diff-id --base BRANCH` in the lead chat. Use the branch name without
+`origin/`. Send the checkout path, base SHA, HEAD, patch and the new REVIEW-ID
+to a fresh independent reviewer. The chat can start in another checkout of
+the same clone. Start that reviewer before selecting another worktree.
+Use the REVIEW-ID in the verdict. The short patch ID alone cannot certify
+an explicit selection. If selection fails or the ID is missing, verify the
+Codex session and storage, then repeat the selection before starting review.
+
+Run `vbw diff-id --check --base BRANCH` in the PR worktree before merging.
+If either commit changed, select and review the current comparison again.
+The existing PR can stay open.
 
 ### Measuring Codex requests
 
@@ -1200,7 +1224,9 @@ working directory. Start development chats inside the checkout.
 With trusted, active Codex hooks, recognised pushes, GitHub and GitLab changes,
 messages, uploads, remote jobs and deployments stop for a preview. Check the recipient,
 visible text, files, branch, revision, tests and risks. Reply in the same main chat with
-only `+publish` and the displayed code within ten minutes. One attempt consumes it.
+only the plain-text command shown on its own line. Type or paste it without
+backticks and send it within ten minutes. Avoid suggested replies and buttons.
+If the reply fails, request a new preview of the same action. One attempt consumes it.
 Another user turn cancels it. A changed tool input or detected Git revision requires a
 new code. Run each action directly. Split `vbw-ship --pr` into a push and a separate
 PR request. Use `gh pr merge` from the target checkout for GitHub merges.

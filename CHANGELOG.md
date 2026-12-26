@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.11.0
+
+- In full, Codex reviewers can start in the parent checkout and review a
+  linked worktree. Pass the REVIEW-ID from `vbw diff-id --base BRANCH`.
+  The merge check verifies both selected commits even for an unchanged patch.
+- Approval prompts show the whole one-use command on a plain-text line.
+  After a rejected reply, preview the same action again for a fresh code.
+- If the filesystem ID changes, `vbw memory reverify PATH` in the original
+  main checkout checks its link to an existing worktree before restoring access.
+
 ## v4.10.0
 
 - In linked corp workspaces, switching clones during a Codex review could
