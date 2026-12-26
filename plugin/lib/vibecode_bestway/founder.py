@@ -430,8 +430,8 @@ QUESTION_TOOL = "AskUserQuestion"
 # Desktop puts the question ID and answer in ordinary user text. Even an exact match
 # for a pending question could be a paste. Only Claude supplies a separate result here.
 CODEX_MERGE = (
-    "When merge approval is required, list the PRs and ask for +merge in a plain chat message. "
-    "Explain that the plugin cannot verify a button click. Never offer +merge "
+    "When merge approval is required, list the PRs and ask for `+merge` in a plain chat message. "
+    "Explain that the plugin cannot verify a button click. Never offer `+merge` "
     "through request_user_input_async or suggested replies."
 )
 

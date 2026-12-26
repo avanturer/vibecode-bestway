@@ -28,7 +28,8 @@ class TestDesktopMergeApproval(CodexCase):
             self.assertIn("cannot verify a button", lead)
             self.assertIn("+merge", lead)
             self.assertIn("plain chat message", lead)
-            self.assertIn("Never offer +merge", lead)
+            self.assertFalse(founder.approvals_said(lead))
+            self.assertIn("Never offer `+merge`", lead)
 
     def test_unfinished_reply_cannot_expose_an_option_as_a_grant(self):
         self.assertFalse(founder.approvals_said("<send_user_message_question_reply>\n+merge"))
@@ -53,6 +54,7 @@ class TestDesktopMergeApproval(CodexCase):
         self.assert_refused(denied, "no `+merge`")
         self.assertIn("cannot verify a button", self.hook_reason(denied))
         self.assertNotIn("AskUserQuestion", self.hook_reason(denied))
+        self.submit(self.hook_reason(denied).split("\n", 1)[1])
         self.assert_refused(self.merge(), "no `+merge`")
         self.submit("+merge")
         self.assert_let_through(self.merge())

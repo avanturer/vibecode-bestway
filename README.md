@@ -470,7 +470,7 @@ messages, and each is **spent when it is used**, never a standing grant.
 | `+release` | promoting to production | one promotion |
 | `+migration` | destructive DDL in a migration | one migration |
 
-**In Codex Desktop, send +merge as a plain chat message.** The plugin sees a
+**In Codex Desktop, send `+merge` as a plain chat message without backticks.** The plugin sees a
 button reply as text that someone could also paste. Selecting an option or
 retrying the merge after a click cannot grant approval. Check the list of
 pull requests first, since one message can approve several.
