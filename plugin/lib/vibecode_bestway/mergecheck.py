@@ -25,7 +25,7 @@ import os
 import re
 import subprocess
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import config, hostos, projectfiles, redact, sqlscan, store, testcount
@@ -520,7 +520,8 @@ def _route(ctx: GitContext, record: dict[str, Any], diff: _Diff, branch: str, pa
     """A diff past the short path, or one that changes a test (`freeze.changed_tests`), needs a
     reviewer's verdict naming it as it stands: after a review of the branch came back, one of what
     changed since (`_since_the_last_review`)."""
-    if patch and patch in _named(ctx, branch):
+    merge = replace(ctx, branch=branch, head=diff.head)
+    if patch and _named(merge, record, patch):
         return
     why = _why_the_full_path(ctx, diff, branch)
     if not why:
@@ -1010,12 +1011,20 @@ def review_problem(ctx: GitContext, record: dict, patch: str) -> str:
     return ""
 
 
-def _named(ctx: GitContext, branch: str) -> set[str]:
-    """The diffs of `branch` a reviewer's verdict named (card 0102). A start is no review: a plan
-    reviewer started in the tree read no diff, and one whose reply never came read nothing known."""
-    held = store.read_json(_reviews_file(ctx, branch), default={})
-    rows = _kept(held, VERDICTS).values() if isinstance(held, dict) else []
-    return {str(row.get("patch")) for row in rows if row.get(NAMED)}
+def _named(ctx: GitContext, record: dict[str, Any], patch: str) -> bool:
+    """An explicit comparison must still match both tips even when the patch survived a rebase."""
+    held = _review_data(ctx)
+    target = held.get("target")
+    scope = {}
+    if target:
+        if target != (record.get("into") or record.get("base")):
+            return False
+        current = _target_record(ctx, target, record)
+        if current.get("error"):
+            return False
+        scope = _comparison(ctx, current)
+    return any(row.get("patch") == patch and row.get("comparison", {}) == scope and row.get(NAMED)
+               for row in _kept(held, VERDICTS).values())
 
 def _reviews_file(ctx: GitContext, branch: str):
     """Where the reviews of `branch` are kept: what each began on and came back with."""

@@ -54,6 +54,59 @@ class TestTarget(corp.CorpCase):
         return self.event("codex", "subagent-brief", name, agent_type="independent-reviewer",
                           agent_id=agent, last_assistant_message=message).get("additionalContext", "")
 
+    def full_tree(self, name):
+        self.repo = self.main_root
+        workspace.registry().unlink(missing_ok=True)
+        self.cli("vbw", "profile", "full")
+        tree = self.tmp / name
+        git(["worktree", "add", "-qb", name, str(tree), "origin/develop"], self.repo)
+        self.repo = tree
+        self.change("auth.py")
+        return tree
+
+    def test_full_parallel_reviews_are_bound_to_their_own_tree_and_revisions(self):
+        for agent in ("first", "second"):
+            tree = self.full_tree(agent)
+            pullrequest.opened(self.ctx(), agent, "develop", "office")
+            named = self.diff("--base", "develop")
+            self.repo = self.main_root
+            self.assertIn(str(tree), self.review("SubagentStart", agent))
+            self.assertIn(mergecheck.UNREVIEWED, " ".join(pullrequest.blockers(self.ctx(), "develop", agent)))
+        self.finish("first", 0)
+        self.finish("second", 1)
+        self.repo = self.tmp / "second"
+        self.assertIn("blocking", self.diff("--check", ok=False))
+        self.repo = self.tmp / "first"
+        self.assertEqual(named, self.diff("--check"))
+        self.repo = self.main_root
+        self.assertEqual([], pullrequest.blockers(self.ctx(), "develop", "first"))
+        original = git(["rev-parse", "origin/develop"], self.repo)
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD"], self.repo)
+        self.assertIn(mergecheck.UNREVIEWED, " ".join(pullrequest.blockers(self.ctx(), "develop", "first")))
+        git(["update-ref", "refs/remotes/origin/develop", original], self.repo)
+        self.repo = self.tmp / "first"
+        git(["commit", "--allow-empty", "-qm", "same patch"], self.repo)
+        self.assertIn("HEAD", self.diff("--check", ok=False))
+        self.assertIn(mergecheck.UNREVIEWED, " ".join(pullrequest.blockers(self.ctx(), "develop")))
+
+    def test_full_rejects_unassigned_and_cross_session_verdicts(self):
+        tree = self.full_tree("feature")
+        named = self.diff("--base", "develop")
+        self.repo = self.main_root
+        self.assertTrue(self.issued)
+        self.repo = make_repo(self.tmp, "unrelated")
+        self.cli("vbw", "profile", "full")
+        self.assertNotIn(str(tree), self.review("SubagentStart", "stranger"))
+        self.repo = self.main_root
+        self.review("SubagentStart", "reader")
+        self.review("SubagentStop", "stranger", "VERDICT: 0 blocking on " + self.issued)
+        self.event("codex", "subagent-brief", "SubagentStop", agent_type="independent-reviewer",
+                   agent_id="reader", last_assistant_message="VERDICT: 0 blocking on " + self.issued,
+                   session_id="unrelated")
+        self.review("SubagentStop", "reader", "VERDICT: 0 blocking on " + named)
+        self.repo = tree
+        self.assertIn("verdict", self.diff("--check", ok=False))
+
     def test_from_the_workspace_to_the_selected_checkout(self):
         default = self.diff()
         branch = self.repo
