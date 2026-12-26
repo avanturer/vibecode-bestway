@@ -7,8 +7,9 @@
   The merge check verifies both selected commits even for an unchanged patch.
 - Approval prompts show the whole one-use command on a plain-text line.
   After a rejected reply, preview the same action again for a fresh code.
-- If the filesystem ID changes, `vbw memory reverify PATH` in the original
-  main checkout checks its link to an existing worktree before restoring access.
+- Run `vbw memory` once in the verified main checkout to record its location.
+  If filesystem IDs later change, `vbw memory reverify` checks this record
+  before restoring access. Older unverified bindings remain locked.
 
 ## v4.10.0
 

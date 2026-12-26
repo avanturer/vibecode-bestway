@@ -142,6 +142,42 @@ class TestTarget(corp.CorpCase):
         self.assertIn("base", self.diff("--check", ok=False))
         self.assertIn(mergecheck.UNREVIEWED, " ".join(pullrequest.blockers(self.ctx(), "develop")))
 
+    def test_full_missing_refs_block_both_merge_checks(self):
+        tree = self.full_tree("feature")
+        pullrequest.opened(self.ctx(), "feature", "develop", "office")
+        self.diff("--base", "develop")
+        record = mergecheck._record_here(self.ctx())
+        self.repo = self.main_root
+        ctx = self.ctx()
+        for ref in ("refs/remotes/origin/develop", "refs/heads/feature"):
+            with self.subTest(ref=ref):
+                original = git(["rev-parse", ref], tree)
+                git(["update-ref", "-d", ref], tree)
+                try:
+                    status = pullrequest.blockers(ctx, "develop", "feature")
+                    final, _ = pullrequest.final_check(ctx, ctx, record, "develop", "feature")
+                    for problems in (status, final):
+                        self.assertIn(mergecheck.UNREVIEWED, " ".join(problems))
+                finally:
+                    git(["update-ref", ref, original], tree)
+
+    def test_full_pinned_reviewer_cannot_replay_an_ordinary_patch(self):
+        self.full_tree("feature")
+        named = self.diff("--base", "develop")
+        self.repo = self.main_root
+        self.review("SubagentStart", "pinned")
+        second = make_repo(self.tmp, "other")
+        for self.repo in (self.main_root, second):
+            self.cli("vbw", "profile", "full")
+            git(["switch", "-qc", "ordinary", "origin/master" if self.repo == self.main_root else "HEAD"], self.repo)
+            self.change("auth.py")
+            self.assertEqual(named, self.diff())
+            reply = "VERDICT: 0 blocking on " + named
+            self.waited("pinned", reply)
+            self.event("codex", "subagent-brief", "SubagentStop", agent_type="independent-reviewer",
+                       agent_id="pinned", last_assistant_message=reply, session_id="unrelated")
+            self.assertFalse(mergecheck._review_data(self.ctx()).get(mergecheck.VERDICTS))
+
     def test_from_the_workspace_to_the_selected_checkout(self):
         default = self.diff()
         branch = self.repo

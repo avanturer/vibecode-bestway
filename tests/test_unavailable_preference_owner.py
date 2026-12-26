@@ -144,49 +144,68 @@ class TestUnknownOwner(shared.RepoCase):
         self.assertEqual(marker.read_bytes(), legacy)
         self.assertIn("Keep this rule", self.start_as(True, old, "compact"))
 
-    def test_changed_device_and_volume_need_a_live_link_back_to_the_main_checkout(self) -> None:
+    def test_an_overlay_cannot_use_an_older_link_in_the_destination(self) -> None:
         import shutil
 
-        linked = self.sibling()
-        self.call("set", "old", "0", "--pin", body="Keep this rule")
-        root = self.repo
+        other = shared.make_repo(self.tmp, "other")
+        linked = self.tmp / "earlier"
+        git(["worktree", "add", "--detach", str(linked), "HEAD"], other)
+        self.call("set", "old", "0", "--pin", body="A private preference")
         prefs = preferences.path(self.ctx())
-        proof = prefs.with_suffix(".volume")
-        if not proof.exists():
+        if not prefs.with_suffix(".volume").exists():
             self.skipTest("No filesystem identity")
-        volume, inode, device, _ = proof.read_bytes().split(b":")
-        marker = f"{int(device) + 1}:{int(inode)}".encode()
-        stale = f"{int(volume) + 1}:{int(inode)}:".encode() + marker
-        prefs.with_suffix(".main").write_bytes(marker)
-        proof.write_bytes(stale)
+        for item in prefs.parent.glob(prefs.stem + ".*"):
+            shutil.copy2(item, other / ".git" / item.name)
+        copied = other / ".git" / prefs.name
+        inode = other.stat().st_ino
+        marker = f"{other.stat().st_dev + 1}:{inode}".encode()
+        copied.with_suffix(".main").write_bytes(marker)
+        copied.with_suffix(".volume").write_bytes(f"{os.statvfs(other).f_fsid + 1}:{inode}:".encode() + marker)
+        self.assertIn("prior checkout record", self.call("reverify", cwd=other, ok=False))
+        self.call("get", "old", cwd=other, ok=False)
+
+    def test_changed_device_and_volume_need_a_previously_verified_main(self) -> None:
+        import shutil
+
+        ctx = self.ctx()
+        if not preferences._volume_prefix(self.repo):
+            self.skipTest("No filesystem identity")
+        info = self.repo.stat()
+        marker = f"{info.st_dev + 1}:{info.st_ino}".encode()
+        other_volume = mock.Mock(f_fsid=os.statvfs(self.repo).f_fsid + 1)
+        with mock.patch.object(preferences, "_main_identity", return_value=marker), \
+                mock.patch.object(os, "statvfs", return_value=other_volume):
+            preferences.change(ctx, "old", 0, "Keep this rule", pin=True)
+        linked = self.sibling()
+        prefs = preferences.path(ctx)
+        proof = prefs.with_suffix(".volume")
+        stale = proof.read_bytes()
         before = prefs.read_bytes()
-        for cwd in (root, linked):
+        for cwd in (self.repo, linked):
             message = self.call(cwd=cwd, ok=False)
             self.assertIn("filesystem", message)
             self.assertIn("memory reverify", message)
             self.assertNotIn("Keep this rule", message)
         copy = self.tmp / "copy"
-        shutil.copytree(root, copy)
-        copied = copy / ".git" / prefs.name
-        same_inode = str(copy.stat().st_ino).encode()
-        copied_marker = f"{int(device) + 1}:".encode() + same_inode
-        copied.with_suffix(".main").write_bytes(copied_marker)
-        copied.with_suffix(".volume").write_bytes(b":".join((str(int(volume) + 1).encode(), same_inode, copied_marker)))
-        self.assertIn("linked worktree", self.call("reverify", str(linked), cwd=copy, ok=False))
-        new = self.tmp / "new link"
-        git(["worktree", "add", "--detach", str(new), "HEAD"], copy)
-        self.call("reverify", str(new), cwd=copy, ok=False)
+        shutil.copytree(self.repo, copy)
+        git(["worktree", "add", "--detach", str(self.tmp / "new link"), "HEAD"], copy)
+        self.call("reverify", cwd=copy, ok=False)
+        self.call("reverify", cwd=linked, ok=False)
         proof.write_bytes(stale + b"x")
-        self.call("reverify", str(linked), ok=False)
+        self.call("reverify", ok=False)
         self.assertEqual(proof.read_bytes(), stale + b"x")
         proof.write_bytes(stale)
-        self.call("reverify", str(root), cwd=linked, ok=False)
-        self.call("reverify", str(copy), ok=False)
+        location = prefs.with_suffix(".location")
+        verified = location.read_bytes()
+        location.unlink()
+        self.assertIn("prior checkout record", self.call("reverify", ok=False))
+        self.assertFalse(location.exists())
         self.assertEqual(proof.read_bytes(), stale)
-        self.call("reverify", str(linked))
+        location.write_bytes(verified)
+        self.call("reverify")
         self.assertEqual(prefs.read_bytes(), before)
         self.assertEqual(prefs.with_suffix(".main").read_bytes(), marker)
-        for cwd in (root, linked):
+        for cwd in (self.repo, linked):
             self.assertIn("Keep this rule", self.call("get", "old", cwd=cwd))
 
     def test_unverified_legacy_marker_never_trusts_inode_alone(self) -> None:

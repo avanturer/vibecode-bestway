@@ -561,14 +561,17 @@ of a project protocol, `vbw memory retired` lists the old keys and revisions
 for erasure. Resolve differences between worktrees before editing notes. Backups and chat history
 have independent lifetimes. Preferences never authorize an action.
 
-If both filesystem identifiers change after a restart, Bestway keeps the
-preferences locked. In the original main checkout, run
-`vbw memory reverify PATH` with the path to a linked worktree you already
-had when the filesystem binding was saved. Its Git link must predate the
-binding and still point back to this clone,
-and the saved directory inode and ownership records must agree. This updates
-only the filesystem binding. If you have no such worktree, keep the records
-intact and verify the original checkout before proceeding.
+After updating, run `vbw memory` once in the verified main checkout.
+Bestway records its path and Git directory and marker inodes alongside the
+existing binding. If both filesystem identifiers later change after a
+restart, run `vbw memory reverify` in that same main checkout. It checks
+the prior record and directory inode, then updates only the filesystem
+binding. Linked worktrees regain access to the same preferences.
+
+If the identifiers already changed before that first verified run, the
+old files cannot distinguish the original checkout from a copy. Keep them
+intact. Restore only rules you can independently verify from a trusted
+backup into a fresh clone using `vbw memory set`.
 
 ### Checks run locally, not on someone's meter
 
