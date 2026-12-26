@@ -2763,17 +2763,32 @@ def _refuse_the_unspoken_merge(call: Call, command: str, number: int, here, curr
         + " Passing checks mean the code works, not that the "
         "work is wanted — and main deploys, so merging is a step towards "
         "shipping it.\n"
+        + _how_to_ask_for_merge()
+    )
+
+
+def _how_to_ask_for_merge() -> str:
+    scope = (
+        "allows every pull request "
+        "you have open, and every one you put in front of them since their last "
+        "message, each once: named in the message they answer by its link, or "
+        "by `#<number>` where it is on record here, looked at with `gh pr view`, "
+        "or refused to them like this one; with none of either, the next merge."
+    )
+    if hookio.codex():
+        return (
+            "  If they already sent `+merge` in a plain chat message, retry once before asking "
+            "again in case the message was still being recorded. Retrying after a button "
+            f"selection cannot record approval. {founder.CODEX_MERGE} A `+merge` {scope}"
+        )
+    return (
         "  If their last message already says `+merge`, do not ask them for it "
         "again: it can reach you before it is recorded, so run the merge once "
         "more first.\n"
         "  Otherwise show them what changed and ask. When they are happy they "
         "say `+merge` — copy it exactly — typed in a message, or picked in an "
         "`AskUserQuestion` dialog as an option whose label is `+merge` and nothing "
-        "else: either counts. It allows every pull request "
-        "you have open, and every one you put in front of them since their last "
-        "message, each once: named in the message they answer by its link, or "
-        "by `#<number>` where it is on record here, looked at with `gh pr view`, "
-        "or refused to them like this one; with none of either, the next merge. "
+        f"else: either counts. It {scope} "
         "A question they answer names what it names the same way.\n"
         "  Their word is read from their own message, or from their own answer in "
         "the dialog: nothing you write can stand in for it, a question or an option "

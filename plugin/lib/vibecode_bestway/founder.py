@@ -81,6 +81,7 @@ ENVELOPES = (
     "background-task", COMMAND_NAME, "command-message", "local-command-stdout",
     TASK_NOTIFICATION, "github-webhook-activity", "untrusted_external_data",
     COMMAND_ARGS, "local-command-caveat", "browser_instruction",
+    "send_user_message_question_reply",
 )
 
 # A name the way the harness names its elements: lowercase words joined by `-` or `_`
@@ -425,6 +426,14 @@ def switches_said(prompt: str) -> dict[str, str]:
 # turn, and the transcript files it as one, which `_text_of` never reads. The founder picked
 # «+merge» in one and the merge was refused as if they had said nothing (#326).
 QUESTION_TOOL = "AskUserQuestion"
+
+# Desktop puts the question ID and answer in ordinary user text. Even an exact match
+# for a pending question could be a paste. Only Claude supplies a separate result here.
+CODEX_MERGE = (
+    "When merge approval is required, list the PRs and ask for `+merge` in a plain chat message. "
+    "Explain that the plugin cannot verify a button click. Never offer `+merge` "
+    "through request_user_input_async or suggested replies."
+)
 
 
 def answered_in_a_dialog(tool_input: Any, tool_response: Any) -> dict[str, str]:
