@@ -47,7 +47,7 @@ plugin/lib/vibecode_bestway/hostos.py 12
 plugin/lib/vibecode_bestway/inbox.py 7
 plugin/lib/vibecode_bestway/knowledge.py 10
 plugin/lib/vibecode_bestway/limits.py 3
-plugin/lib/vibecode_bestway/mergecheck.py 23
+plugin/lib/vibecode_bestway/mergecheck.py 22
 plugin/lib/vibecode_bestway/migrate.py 70
 plugin/lib/vibecode_bestway/numbering.py 2
 plugin/lib/vibecode_bestway/onboard.py 1
