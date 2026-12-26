@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, hostos, redact, store, worktree
+from . import config, gitctx, hostos, redact, store, worktree
 from .gitctx import GitContext
 
 OWNER = ".claude/rules/memory.md"
@@ -98,7 +98,9 @@ def _binding(file: Path, limit: int) -> bytes | None:
     return data if len(data) <= limit else b""
 
 
-def _claim_main(marker: Path, expected: bytes) -> bool:
+def _claim_main(ctx: GitContext, marker: Path, expected: bytes) -> bool:
+    if ctx.is_worktree or not config.enforcing(ctx)[0]:
+        return False
     # Older hosts use exclusive creation too. Never rename over a racing owner.
     try:
         fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -144,17 +146,54 @@ def _known_main(ctx: GitContext, root: Path) -> bool:
     # readable by older hosts and bind the volume and inode to its exact bytes.
     proof = marker.with_suffix(".volume")
     prefix = _volume_prefix(root)
-    existing = _binding(proof, len(prefix) + limit)
+    existing = _binding(proof, 128)
     if existing is not None:
+        if _changed_volume(existing, saved, prefix):
+            raise Refused(f"{UNAVAILABLE} Main checkout filesystem ID changed. In the original main "
+                          "checkout run vbw memory reverify PATH with an existing linked worktree path.")
         return bool(prefix and saved and existing == prefix + saved)
-    if saved is None:
-        if ctx.is_worktree or not config.enforcing(ctx)[0]:
-            return False
-        if not _claim_main(marker, expected):
-            return False
-    elif saved != expected:
+    if saved is None and _claim_main(ctx, marker, expected):
+        saved = expected
+    return saved == expected and (not prefix or _remember_volume(proof, prefix + expected))
+
+
+def _changed_volume(existing: bytes | None, saved: bytes | None, prefix: bytes) -> bool:
+    if not existing or not saved or not prefix:
         return False
-    return not prefix or _remember_volume(proof, prefix + expected)
+    volume, inode, _ = prefix.split(b":")
+    old, _, rest = existing.partition(b":")
+    return (old != volume and bool(re.fullmatch(rb"-?[1-9][0-9]*", old))
+            and rest == inode + b":" + saved and bool(re.fullmatch(rb"[0-9]+:" + inode, saved)))
+
+
+def _linked_checkout(ctx: GitContext, linked: str) -> bool:
+    try:
+        other = gitctx.resolve(linked)
+        trees = gitctx.worktree_paths(ctx)
+    except gitctx.GitError:
+        return False
+    return (other.is_worktree and other.common_dir == ctx.common_dir
+            and trees[:1] == [ctx.worktree_root] and other.worktree_root in trees[1:])
+
+
+def _reverify(ctx: GitContext, linked: str) -> None:
+    """Old proofs lack a path. Require a live Git link in both directions before rebinding."""
+    root = ctx.worktree_root
+    if ctx.is_worktree or root / ".git" != ctx.common_dir or not config.enforcing(ctx)[0]:
+        raise Refused("Run reverify in the enabled original main checkout.")
+    marker = path(ctx).with_suffix(".main")
+    proof = marker.with_suffix(".volume")
+    with store.file_lock(proof.with_suffix(".binding-lock")):
+        saved = _binding(marker, 64)
+        prefix = _volume_prefix(root)
+        if not saved or not _changed_volume(_binding(proof, 128), saved, prefix):
+            raise Refused("No matching prior filesystem binding. Verify the original checkout.")
+        if not _linked_checkout(ctx, linked):
+            raise Refused("Use an existing linked worktree of this main checkout.")
+        _protocol(root)
+        store.atomic_write(proof, prefix + saved)
+        if not _known_main(ctx, root):
+            raise Refused(UNAVAILABLE)
 
 
 def _main_protocol(ctx: GitContext) -> bytes | None:
@@ -370,6 +409,8 @@ def parser(memory: argparse.ArgumentParser) -> None:
     find.add_argument("--page", type=int, default=1)
     actions.add_parser("retired", help="keys and revisions hidden by a project protocol or expiry")
     actions.add_parser("get").add_argument("key")
+    actions.add_parser("reverify", help="verify a changed filesystem ID from the original main checkout").add_argument(
+        "linked", metavar="PATH", help="existing linked worktree of this clone")
     forget = actions.add_parser("forget")
     save = actions.add_parser("set", help="read one edited preference from stdin, replacing all fields")
     for action in (save, forget):
@@ -421,6 +462,10 @@ def _save(ctx: GitContext, args: argparse.Namespace) -> Entry:
 
 def run(ctx: GitContext, args: argparse.Namespace) -> int:
     try:
+        if args.action == "reverify":
+            _reverify(ctx, args.linked)
+            print("Main checkout verified. Preferences unchanged.")
+            return 0
         if args.action == "retired":
             _retired(ctx)
             return 0

@@ -144,6 +144,48 @@ class TestUnknownOwner(shared.RepoCase):
         self.assertEqual(marker.read_bytes(), legacy)
         self.assertIn("Keep this rule", self.start_as(True, old, "compact"))
 
+    def test_changed_device_and_volume_need_a_live_link_back_to_the_main_checkout(self) -> None:
+        import shutil
+
+        self.call("set", "old", "0", "--pin", body="Keep this rule")
+        linked = self.sibling()
+        root = self.repo
+        prefs = preferences.path(self.ctx())
+        proof = prefs.with_suffix(".volume")
+        if not proof.exists():
+            self.skipTest("No filesystem identity")
+        original = proof.read_bytes()
+        volume, inode, device, _ = original.split(b":")
+        marker = f"{int(device) + 1}:{int(inode)}".encode()
+        stale = f"{int(volume) + 1}:{int(inode)}:".encode() + marker
+        prefs.with_suffix(".main").write_bytes(marker)
+        proof.write_bytes(stale)
+        before = prefs.read_bytes()
+        for cwd in (root, linked):
+            message = self.call(cwd=cwd, ok=False)
+            self.assertIn("filesystem", message)
+            self.assertIn("memory reverify", message)
+            self.assertNotIn("Keep this rule", message)
+        copy = self.tmp / "copy"
+        shutil.copytree(root, copy)
+        copied = copy / ".git" / prefs.name
+        same_inode = str(copy.stat().st_ino).encode()
+        copied.with_suffix(".main").write_bytes(marker.replace(b":" + inode, b":" + same_inode))
+        copied.with_suffix(".volume").write_bytes(stale.replace(b":" + inode, b":" + same_inode))
+        self.assertIn("linked worktree", self.call("reverify", str(linked), cwd=copy, ok=False))
+        proof.write_bytes(stale + b"x")
+        self.call("reverify", str(linked), ok=False)
+        self.assertEqual(proof.read_bytes(), stale + b"x")
+        proof.write_bytes(stale)
+        self.call("reverify", str(root), cwd=linked, ok=False)
+        self.call("reverify", str(copy), ok=False)
+        self.assertEqual(proof.read_bytes(), stale)
+        self.call("reverify", str(linked))
+        self.assertEqual(prefs.read_bytes(), before)
+        self.assertEqual(prefs.with_suffix(".main").read_bytes(), marker)
+        for cwd in (root, linked):
+            self.assertIn("Keep this rule", self.call("get", "old", cwd=cwd))
+
     def test_unverified_legacy_marker_never_trusts_inode_alone(self) -> None:
         ctx = self.ctx()
         marker = preferences.path(ctx).with_suffix(".main")
