@@ -176,6 +176,9 @@ class TestUnknownOwner(shared.RepoCase):
         with mock.patch.object(preferences, "_main_identity", return_value=marker), \
                 mock.patch.object(os, "statvfs", return_value=other_volume):
             preferences.change(ctx, "old", 0, "Keep this rule", pin=True)
+            self.repo = self.repo.rename(self.tmp / "moved")
+            ctx = self.ctx()
+            self.assertIn("Keep this rule", preferences.start(ctx))
         linked = self.sibling()
         prefs = preferences.path(ctx)
         proof = prefs.with_suffix(".volume")

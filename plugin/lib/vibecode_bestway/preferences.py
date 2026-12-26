@@ -117,13 +117,13 @@ def _volume_prefix(root: Path) -> bytes:
     return f"{volume}:{inode}:".encode() if volume and inode else b""
 
 
-def _remember_volume(proof: Path, identity: bytes) -> bool:
+def _remember_binding(proof: Path, identity: bytes, *, moved: bool = False) -> bool:
     # Only called after an exact legacy match. Publication is optional on
     # read-only mounts, but an existing conflicting proof must still veto it.
     try:
         with store.file_lock(proof.with_suffix(".binding-lock")):
-            bound = _binding(proof, len(identity))
-            if bound is not None:
+            bound = _binding(proof, 8192)
+            if bound is not None and not (moved and bound.partition(b"\0")[0] == identity.partition(b"\0")[0]):
                 return bound == identity
             store.atomic_write(proof, identity)
             return True
@@ -139,8 +139,8 @@ def _remember_volume(proof: Path, identity: bytes) -> bool:
 
 def _location(root: Path, marker: Path, saved: bytes) -> bytes:
     """The device and volume may both change. The checkout and its Git metadata must survive."""
-    return b":".join((saved, str(marker.parent.stat().st_ino).encode(),
-                      str(marker.stat().st_ino).encode(), os.fsencode(root)))
+    inodes = f"{marker.parent.stat().st_ino}:{marker.stat().st_ino}".encode()
+    return saved + b":" + inodes + b"\0" + os.fsencode(root)
 
 
 def _known_main(ctx: GitContext, root: Path) -> bool:
@@ -153,7 +153,7 @@ def _known_main(ctx: GitContext, root: Path) -> bool:
     if existing is None:
         if saved is None and _claim_main(ctx, marker, expected):
             saved = expected
-        if saved != expected or (prefix and not _remember_volume(proof, prefix + expected)):
+        if saved != expected or (prefix and not _remember_binding(proof, prefix + expected)):
             return False
     elif not _matches_volume(existing, saved, prefix):
         return False
@@ -164,8 +164,10 @@ def _known_main(ctx: GitContext, root: Path) -> bool:
 
 def _remember_location(root: Path, marker: Path, saved: bytes) -> None:
     location = marker.with_suffix(".location")
-    if not hostos.exists(location):
-        _remember_volume(location, _location(root, marker, saved))
+    expected = _location(root, marker, saved)
+    if _binding(location, 8192) == expected:
+        return
+    _remember_binding(location, expected, moved=True)
 
 
 def _matches_volume(existing: bytes, saved: bytes | None, prefix: bytes) -> bool:

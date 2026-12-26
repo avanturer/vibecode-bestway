@@ -21,6 +21,7 @@ answers nothing, or every merge of an unreadable repository is refused.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import os
 import re
 import subprocess
@@ -751,11 +752,9 @@ def _hand_over_findings(ctx: GitContext, branch: str, since: _Since | None) -> s
     who is pointed there when they outgrow the brief; "" where there are none or the write
     failed. One file a branch, written again at each start: every reviewer of it reads the same
     newest verdict."""
-    from . import evidence
-
     if since is None or not since.findings:
         return ""
-    path = store.tier_b(ctx, REVIEWS_DIR, f"{evidence._record_name(branch)}.findings.md")
+    path = _reviews_file(ctx, branch).with_suffix(".findings.md")
     try:
         store.ensure_dir(path.parent)
         store.atomic_write(path, since.findings + "\n")
@@ -1031,7 +1030,15 @@ def _reviews_file(ctx: GitContext, branch: str):
     """Where the reviews of `branch` are kept: what each began on and came back with."""
     from . import evidence
 
-    return store.tier_b(ctx, REVIEWS_DIR, f"{evidence._record_name(branch)}.json")
+    # Old names flatten slashes, so feature/a and feature-a shared one file.
+    # Keep an existing record only for its owner. No old name contains @.
+    folder = store.tier_b(ctx, REVIEWS_DIR)
+    current = folder / ("@" + hashlib.sha256(os.fsencode(branch)).hexdigest() + ".json")
+    if hostos.exists(current):
+        return current
+    legacy = folder / f"{evidence._record_name(branch)}.json"
+    saved = store.read_json(legacy)
+    return legacy if isinstance(saved, dict) and saved.get("branch") == branch else current
 
 
 def _kept(held: dict[str, Any], key: str) -> dict[str, dict[str, Any]]:

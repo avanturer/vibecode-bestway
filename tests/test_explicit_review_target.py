@@ -178,6 +178,31 @@ class TestTarget(corp.CorpCase):
                        agent_id="pinned", last_assistant_message=reply, session_id="unrelated")
             self.assertFalse(mergecheck._review_data(self.ctx()).get(mergecheck.VERDICTS))
 
+    def test_full_similar_branch_names_keep_their_own_review_and_legacy_record(self):
+        tree = self.full_tree("feature-a")
+        git(["rm", "auth.py"], tree)
+        self.change("example.py")
+        pullrequest.opened(self.ctx(), "feature-a", "develop", "office")
+        named = self.diff("--base", "develop")
+        record = mergecheck._record_here(self.ctx())
+        review = mergecheck._reviews_file(self.ctx(), "feature-a")
+        legacy = review.with_name("feature-a.json")
+        if review != legacy:
+            review.rename(legacy)
+        self.repo = self.main_root
+        git(["switch", "-qc", "feature/a"], self.repo)
+        self.change("another.py")
+        self.diff()
+        ctx = self.ctx()
+        self.assertIn(mergecheck.UNREVIEWED, " ".join(pullrequest.blockers(ctx, "develop", "feature-a")))
+        problems, _ = pullrequest.final_check(ctx, ctx, record, "develop", "feature-a")
+        self.assertIn(mergecheck.UNREVIEWED, " ".join(problems))
+        self.assertIn(str(tree), self.review("SubagentStart", "selected"))
+        self.finish("selected", 0)
+        self.assertFalse(pullrequest.blockers(ctx, "develop", "feature-a"))
+        self.repo = tree
+        self.assertEqual(named, self.diff("--check"))
+
     def test_from_the_workspace_to_the_selected_checkout(self):
         default = self.diff()
         branch = self.repo
