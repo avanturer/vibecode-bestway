@@ -162,7 +162,12 @@ absolute path with `--preview` from the exact
 working directory (add `--host=codex` on Codex). Pass only the exact proposed
 `tool_name` and `tool_input` as JSON on stdin, with no secrets. This checks publication
 only and never executes the proposal. Never try the real action to obtain a code.
-Show the preview and request the exact standalone reply once. A quoted code, form
-or button cannot approve. Another user turn cancels it. Codes expire ten minutes
-after issue. Recheck scope and effects before using an approval. A missing code
-grants nothing.
+Show the preview and the full approval command on its own plain-text line.
+Use no Markdown delimiters, backticks, forms, buttons or suggested replies.
+Ask the user to type or paste only that line into the same chat and send it.
+Another user turn cancels the code. Codes expire ten minutes after issue.
+If approval fails, explain the known reason, such as literal backticks. If the
+event is unknown, say no exact standalone reply was confirmed. For the same
+unchanged action, run the preview again and show its fresh code. Never retry
+an action to test approval. Recheck scope and effects before using an approval.
+A missing code grants nothing.

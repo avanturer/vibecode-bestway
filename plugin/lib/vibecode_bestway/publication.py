@@ -890,8 +890,12 @@ def _confirm(event: hookio.HookEvent, root: Path, argv: list[str], target: Path,
     code = _claim(event, _action(event, root, target, word), word, corporate=corporate)
     if code:
         hookio.deny_tool("Stop. Show the user the exact action, target, visible content, revision, "
-                         "checks and risks. Only their separate reply approves this call once "
-                         f"within ten minutes of issue: {word} {code}")
+                         "checks and risks. Show the full command below on its own line as plain text. "
+                         "No Markdown, backticks, forms, buttons or suggested replies. Ask them to type "
+                         "or paste just that line into this chat and send it within ten minutes for one use. "
+                         "If a reply failed, explain why and show the fresh code from a new preview "
+                         "of the same action.\n"
+                         f"{word} {code}")
     if _gitlab_merge(event.tool_name, argv):
         _merge_consent(event, target)
     if gitpolicy.split_git(argv)[1] == "push" and not hookio.common_dir_of(str(target)):
