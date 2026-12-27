@@ -67,13 +67,13 @@ bounded retries, recovery and cleanup together. Define transition and stop crite
   unattended work verify how the resource will be returned within budget even
   if the client disappears. Otherwise use a suitable queue or a supervised window
   with time to stop. Shortening computation alone cannot bound the allocation.
-- Verify recovery after disconnect before scaling. Reuse matching evidence.
-  Prefer durable platform records.
-  Otherwise save permitted private aggregates outside the terminal with run and
-  input versions, counts, integrity check, last complete stage and expiry. Save
-  atomically or mark complete last. Preserve required process and wrapper exit
-  status independently of the client. A valid archive cannot replace missing
-  required status. Short probes need no extra file.
+- Before scaling verify that evidence survives both disconnect and resource release.
+  Reuse matching checks. Prefer durable platform records. Otherwise keep permitted
+  private aggregates in approved persistent storage with run and input versions,
+  counts, integrity check, last complete stage and expiry. Save atomically or mark
+  complete last. Preserve required process and wrapper exit status there too.
+  Verify retrieval independently of the client and temporary disk. A valid archive
+  cannot replace missing required status. Short probes need no extra file.
 - Check cancellation for expensive or bulk external actions. For your controller,
   exercise the real entry point with external I/O stubbed. Test success, denial,
   timeout, cancellation after acceptance and repeated interrupts as applicable.
@@ -121,9 +121,11 @@ continue local preparation and report the specific gap.
   Submit once. Confirm acceptance, independent tracking and result retrieval.
   Once independent of local files and processes, release your unneeded idle
   allocation and verify quota return. Preserve others' work.
-- Use the narrowest sufficient approved source. In the existing private note keep
-  execution, job and result IDs distinct, with the next check, deadline and stop
-  method. Resume pending calls by their own ID. Wait for a supported event or the
+- Use the narrowest sufficient approved source. For long runs record in the same
+  private note the distinct execution, job and result IDs, version, result location,
+  next check, allocation deadline, who will stop it and how. Keep only permitted
+  references within retention limits. Exclude credentials and raw logs.
+  Resume pending calls by their own ID. Wait for a supported event or the
   next useful check, leaving time to cancel and clean up. Avoid tight polling.
   On notification or reconnect read fresh state for the original job and required
   tasks. If its ID was lost, check history, filters and pagination against version

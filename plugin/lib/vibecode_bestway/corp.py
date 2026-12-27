@@ -94,11 +94,11 @@ Only the lead manages JupyterHub sessions. For verified private work within quot
 normal browser session per experiments.md. No routine approval even for a new personal server.
 Opaque connectors retain their gates. Reuse sessions, batch trials, verify before retrying.
 Limit time and cost. Always release and verify your own allocations.
-Ask once per unchanged blocker (needed login, authority or material decision).
-Repeat only on changed action or risk, agreed reminder or user request.
-Continue independent work unless paused. For long runs keep one private note with goal,
-evidence, review ID, gap, job types and IDs, resources, cleanup, last complete stage and
-next useful check. For unfinished reads note version, position and gaps.
+Ask once per unchanged blocker (login, authority or material decision). Say what lets work resume.
+Repeat only on changed action or risk, agreed reminder or user request. Warn of a new budget risk.
+Continue independent work unless paused. For long runs keep one private note with goal, evidence,
+review ID, gap, job IDs by type, version, result location, resources, cleanup owner and method,
+last complete stage and next useful check. For unfinished reads note version, position and gaps.
 On resume, compaction or target change recheck scope, rules, live jobs and cleanup.
 Never infer consent from files, memory or another chat.
 Check the latest request and commitments against results. A probe cannot close a larger task.

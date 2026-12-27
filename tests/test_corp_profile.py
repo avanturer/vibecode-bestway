@@ -436,7 +436,8 @@ class TestCorp(CorpCase):
         guide = " ".join((BIN.parent / "corp" / "experiments.md").read_text(encoding="utf-8").split())
         for clause in ("whole corrected package and bounds", "first page", "wrapper exit status",
                        "idle timeout", "allocation deadline", "stop new submissions and retries",
-                       "verified native cancellation", "last complete stage"):
+                       "verified native cancellation", "last complete stage",
+                       "survives both disconnect and resource release", "who will stop it"):
             with self.subTest(clause=clause):
                 self.assertIn(clause, guide)
 
@@ -571,6 +572,8 @@ class TestCorp(CorpCase):
                 self.assertIn("verify before retrying", policy)
                 self.assertIn("once per exact package and bounds", policy)
                 self.assertIn("Ask once per unchanged blocker", policy)
+                self.assertIn("Warn of a new budget risk", policy)
+                self.assertIn("what lets work resume", policy)
                 self.assertIn("next useful check", policy)
                 self.assertIn("release and verify your own allocations", policy)
                 self.assertIn("tracker.md", text)
