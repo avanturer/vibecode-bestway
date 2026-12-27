@@ -324,6 +324,10 @@ class TestCorp(CorpCase):
             run(*check, *files, ok=False)
             (self.outer / path).write_text(path)
         run(*check, *files)
+        moved = self.outer / "copy"
+        moved.write_bytes((self.outer / files[1]).read_bytes())
+        run(*check, files[0], str(moved), *files[2:], ok=False)
+        run(*check, *files)
         run(files[0], ok=False)
         run(*files, "missing", ok=False)
         run(*files, ".", ok=False)
@@ -416,6 +420,36 @@ class TestCorp(CorpCase):
             self.assertIn("text-only pending", instructions)
             self.assertIn("tracker.md for", instructions)
 
+    def test_updating_an_existing_request_preserves_one_action_approval(self):
+        for host in ("codex", "claude"):
+            change = "glab mr update 7 --description reviewed"
+            code = self.challenge(host, change)
+            self.approve(host, "wait for the missing result")
+            self.approve(host, code)
+            fresh = self.challenge(host, change)
+            self.assertNotEqual(code, fresh)
+            self.approve(host, fresh)
+            self.assertNotEqual(self.call(host, change).get("permissionDecision"), "deny")
+            self.assertNotEqual(fresh, self.challenge(host, change))
+
+    def test_remote_run_guide_distinguishes_retry_recovery_and_cancellation(self):
+        guide = " ".join((BIN.parent / "corp" / "experiments.md").read_text(encoding="utf-8").split())
+        for clause in ("whole corrected package and bounds", "first page", "wrapper exit status",
+                       "idle timeout", "allocation deadline", "stop new submissions and retries",
+                       "verified native cancellation", "last complete stage"):
+            with self.subTest(clause=clause):
+                self.assertIn(clause, guide)
+
+    def test_data_checks_survive_changes_to_the_run_instructions(self):
+        guide = " ".join((BIN.parent / "corp" / "experiments.md").read_text(encoding="utf-8").split())
+        for clause in ("group completeness across files **before** size filters",
+                       "later batches against their own keys", "final partial batch",
+                       "prediction direction", "false negatives", "half recall",
+                       "Before seeing outcomes", "label delays", "clusters and time dependence",
+                       "seasonality", "real extremes", "untouched data"):
+            with self.subTest(clause=clause):
+                self.assertIn(clause, guide)
+
     def test_tracker_guide_covers_the_card_itself_and_its_lifecycle(self):
         guide = " ".join((BIN.parent / "corp" / "tracker.md").read_text(encoding="utf-8").split())
         for phrase in ("duplicate", "required fields", "confirmed parent", "assignee",
@@ -442,6 +476,11 @@ class TestCorp(CorpCase):
         self.assertIn("one commit with its tests", policy)
         self.assertIn("reviewed and reverted independently", policy)
         self.assertIn("Scale MR text to the change", policy)
+        self.assertIn("changed or unverified", policy)
+        self.assertIn("commitments to the recipient", policy)
+        self.assertIn("different records", policy)
+        self.assertIn("existing MR", policy)
+        self.assertNotIn("that HEAD and use `glab mr create", policy)
 
     def test_codex_selects_evidence_before_returning_large_results_in_every_profile(self):
         for profile in ("corp", "full", "lite"):
@@ -530,6 +569,9 @@ class TestCorp(CorpCase):
                 self.assertIn("Only the lead manages JupyterHub sessions", policy)
                 self.assertIn("For unfinished reads note version, position and gaps", policy)
                 self.assertIn("verify before retrying", policy)
+                self.assertIn("once per exact package and bounds", policy)
+                self.assertIn("Ask once per unchanged blocker", policy)
+                self.assertIn("next useful check", policy)
                 self.assertIn("release and verify your own allocations", policy)
                 self.assertIn("tracker.md", text)
                 self.assertIn("No assistant credit", text)

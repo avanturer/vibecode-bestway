@@ -2,7 +2,9 @@
 
 ## Before implementation
 
-Confirm the outcome, consumer, representative input and success criterion.
+Reconcile the original and latest request, consumer, representative input,
+success criterion and commitments to the recipient. Separate optional ideas
+and steps reserved for the owner. Recheck before handoff.
 Verify the target branch and current base. A private probe can inform the next step.
 Keep going to the requested result. If blocked, finish independent work and name
 the gap. Never narrow the task just to pass a check.
@@ -38,10 +40,12 @@ Verify every explanation against the final behaviour.
   Keep optional acceleration out of basic correctness checks. Avoid unrelated edits.
 - Reproduce I/O failures. Distinguish an empty result from an error. Check retries,
   timeouts, idempotency and total calls before adding a retry loop. Fake only the
-  I/O boundary in transformation tests. For a changed format, build or launch path,
-  pass a tiny real producer output through the intended reader in its target version
-  before scaling. Include supported older formats. Compare prepared, saved and
-  received values including hidden fields and defaults. Accept equivalent defaults.
+  I/O boundary in transformation tests.
+- Before scaling a changed or unverified format, build or launch path, pass a small
+  real producer output through the intended reader with the target version and
+  effective settings. Exercise the risky boundary within authority. Metadata alone
+  leaves this check open. Include supported older formats. Compare prepared, saved
+  and received values including hidden fields and defaults. Accept equivalent defaults.
   Resolve missing required IDs or discrepancies before dependent work.
 - Where relevant, swap same-ID inputs to check source identity. Trace a harmless
   sentinel in place of sensitive values through sibling callers, failures, successful
@@ -66,10 +70,11 @@ Remove debugging and private artifacts. Run notebooks in order in a clean kernel
 and inspect outputs and metadata. Run available required checks and verify which
 tests executed. Report gaps.
 
-Request a fresh independent **corp pending candidate** review. Give the original
-task, real use case, base and exact pending paths including new files. The reviewer
-independently reads the task, final diff and accepted examples. Assess each point
-on evidence without requiring a fixed report format.
+Request a fresh independent **corp pending candidate** review. Give the task and
+updates, material promises, primary sources, real use case, base, exact pending
+paths including new files and proposed text. The reviewer independently checks
+the task, final diff and accepted examples. Include any requested review of wording
+before showing it. Assess each point on evidence without a fixed report format.
 
 - **Usefulness.** Trace a representative input through the intended entry point.
   Block missing integration or a shortcut, filter or manual step that defeats the goal.
@@ -78,7 +83,11 @@ on evidence without requiring a fixed report format.
 - **Evidence.** Which failures do the tests catch? Distinguish real services, local
   runs and test doubles. Challenge the assumption most likely to reverse the
   decision. Check it from an original input, independently of the implementation.
-  Block claims beyond the evidence.
+  Check each promise and the short summary too. Preserve the unit, denominator,
+  selection stage and conditions. Flag joins across different records that change
+  the claim. A link or hash alone cannot establish readability. Test actual use
+  (e.g. decode an image) when promised and authorised. Availability alone cannot
+  establish quality. Block claims beyond the evidence.
 - **Clarity.** Compare structure, names, explanations and team-facing text with
   accepted practice. Flag substantiated deviations as quality findings.
 - **Cost.** Can a layer, test, dependency, pass or service call go without losing
@@ -89,13 +98,17 @@ on evidence without requiring a fixed report format.
 For each material finding give location, trigger, consequence and remedy. Distinguish
 requirements and real risks from taste. Length alone never blocks. Fix in-scope
 issues together and rerun affected checks. Require clean independent review of the
-final candidate, using the retained version for changes. Reuse evidence for unchanged
-inputs, criteria and scope. Check affected callers and remaining gaps. Recheck live
+final candidate. A fresh reviewer can check just the delta and affected callers
+against a retained, verified candidate. Cover the full relevant scope if the
+baseline or coverage is uncertain. Reuse unchanged evidence. Recheck live
 availability and permissions on resume.
 
 Give the owner one short summary of the change, benefit, checks, limits and next
-action. State what was mocked. Link the full diff and reviewed revision or list
-the exact pending changes.
+action. State what was mocked. Name the stage reached and remaining obligations.
+Continue authorised work until the requested outcome or a real dependency.
+Verify only applicable stages. A draft can satisfy a draft request. Local checks,
+a commit, remote CI and an actual run of that build each prove different things.
+Link the full diff and reviewed revision or list the exact pending changes.
 Identify real decisions by file and line, options and consequences. Say when none
 remain. Do available checks yourself. Preserve personal review and approval.
 
@@ -129,8 +142,14 @@ remain. Do available checks yourself. Preserve personal review and approval.
   Never reuse a previous ID or substitute a patch from another checkout.
   Run `vbw diff-id --check --base BRANCH` there before publication. Stop on a gap
   or mismatch. Push with `git push origin HEAD`. Verify the remote source equals
-  that HEAD and use `glab mr create --target-branch BRANCH` in the same checkout.
-  Pending review cannot certify a commit. Never import verdicts from another clone.
+  that HEAD. Pending review cannot certify a commit. Never import verdicts from another clone.
+- Check project, source, target and any existing MR before creating or updating.
+  For a new GitLab MR use `glab mr create --target-branch BRANCH` in the reviewed
+  checkout. Use only supported, permitted actions for the actual provider. For an
+  existing MR refresh the text, preserve others' changes and update only requested
+  differences with separate approval. Read back the actual revision, target and
+  requested text. Green CI cannot confirm an edit. If blocked, hand off the draft
+  and report what remains.
 - Trace effective CI rules, includes, triggers, manual jobs, allowed failures,
   execution identity, storage limits, artifact lifetime and final destinations
   before any action, including push.
@@ -157,6 +176,10 @@ remain. Do available checks yourself. Preserve personal review and approval.
 
 ### Preparing a one-use code
 
+Prepare a code only when ready to act. After an interruption check actual effects,
+including HEAD and index for commits, and approval state before proceeding. Never
+repeat a completed action. Recheck changed inputs before a new preview.
+
 For a guarded action, resolve `../bin/pre-tool` relative to this guide. Run that
 absolute path with `--preview` from the exact
 working directory (add `--host=codex` on Codex). Pass only the exact proposed
@@ -167,7 +190,7 @@ Use no Markdown delimiters, backticks, forms, buttons or suggested replies.
 Ask the user to type or paste only that line into the same chat and send it.
 Another user turn cancels the code. Codes expire ten minutes after issue.
 If approval fails, explain the known reason, such as literal backticks. If the
-event is unknown, say no exact standalone reply was confirmed. For the same
-unchanged action, run the preview again and show its fresh code. Never retry
-an action to test approval. Recheck scope and effects before using an approval.
+event is unknown, say no exact standalone reply was confirmed. If the action is
+still needed and ready, preview again for a fresh code when the old one is invalid.
+Never retry an action to test approval. Recheck scope and effects before using an approval.
 A missing code grants nothing.

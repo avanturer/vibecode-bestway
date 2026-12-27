@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.12.0
+
+- Corp groups remote stages under one review per exact package and bounds.
+  After a disconnect, reconcile the original job, its saved results and quota
+  return separately. A process timeout alone cannot release a server.
+- Corp asks once per unchanged blocker. Before handoff, check promises against
+  the evidence and read back requested changes to an existing MR.
+
 ## v4.11.1
 
 - In full mode, Codex explains how to approve a merge in chat before asking.
