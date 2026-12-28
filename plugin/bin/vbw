@@ -548,6 +548,9 @@ def _codex_scope() -> list[str]:
         profile = "outside Git"
     try:
         scope = workspace.status(os.getcwd()).rstrip() or "Codex workspace: not linked"
+        if workspace.corporate(os.getcwd()):
+            scope += ("\nCorp skips background update checks. Last run describes installer sync."
+                      " Verify the live SessionStart version and loaded instructions separately.")
     except (OSError, ValueError, GitError):
         scope = "Codex workspace: unavailable"
     return [f"Bestway CLI {__version__}, Python {sys.version.split()[0]} at {sys.executable}",

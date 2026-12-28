@@ -1602,7 +1602,7 @@ def _cd_operands(segment: str) -> list[str] | None:
     commands = _commands_in(segment)
     if len(commands) != 1 or commands[0][0] != "cd":
         return None
-    return [word for word in commands[0][1:] if not word.startswith("-")]
+    return shellcmd.cd_operands(commands[0])
 
 
 def _moves_to(segment: str, here: Path | None, known: dict[str, str | None]) -> str | None:

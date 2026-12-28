@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.12.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.13.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -882,7 +882,12 @@ violation, a failing suite, a green finish, and a second session reading the his
 
 ## Upgrading
 
-From 4.4.0, starting a chat or sending a message in Claude Code or Codex triggers a
+**Corp skips the plugin's background update and startup sync.** For a managed
+installation use the approved update channel. For a self-managed Codex install
+rerun the trusted installer from an updated source in a folder you intend to
+trust. Check `vbw codex status`, then open a fresh chat in the intended scope.
+
+Outside Corp, starting a chat or sending a message in Claude Code or Codex triggers a
 background check when 15 minutes have passed since the last check across both hosts.
 An idle chat waits for your next message. No service runs between checks. If you're
 offline, the next eligible check retries. `vbw status` shows the last result.
@@ -1129,6 +1134,10 @@ the same Codex home. New, unpinned clones under it inherit corp. Check existing
 clones individually. An explicit clone selection wins. Remove the folder's
 `corp` line from the registry to unlink. The clone's own pin remains.
 Check the rules path and actual hook responses in a disposable clone on each host.
+In Codex, distinguish the Bestway CLI, installed plugin, last installer run and
+folder scope. Look for `Corp SessionStart <version>` in the actual context from
+startup, resume or compaction. It identifies that handler only. Verify loaded
+instructions and roles separately. Missing evidence leaves their versions unknown.
 
 Corp keeps trunk protection, independent review and Stop checks. It leaves team
 hooks in place, skips automatic onboarding, PR demands and defect reporting, and
@@ -1137,7 +1146,8 @@ It does not migrate or erase previous files. Review existing artifacts separatel
 
 Use `vbw project` to read the current private map of the project's purpose, owners,
 direction, delivered results, gaps and next milestone. In corp the lead checks the
-map on entry and verifies changing facts against permitted sources. To replace it,
+map on entry and verifies changing facts against permitted sources.
+Track promises against evidence and open gaps there, including after compaction. To replace it,
 pass a short UTF-8 summary with dated references on stdin to
 `vbw project --replace REVISION` (initially `0`). Reread on conflict. Worktrees share
 one copy under the common Git directory. Other clones have their own maps.
@@ -1174,7 +1184,10 @@ escape hook visibility. Existing host, workspace and company controls still appl
 
 For [team delivery](plugin/corp/delivery.md), use accepted changes as examples
 and match the language of each file and discussion. Run team checks and get an
-independent review of the full candidate against the actual base. Check usefulness,
+independent review of the full candidate against the actual base. Include completion
+against the original agreements. For substantial autonomous work that informs a
+team decision or carries external commitments, use one evidence review if no
+existing result review covers it, even without code. Check usefulness,
 correctness, readability, cost and downstream effects. Tell the owner what ran,
 what was simulated and which decisions remain. Behaviour changes also need
 independent review of the approved commit before push. Verify the recorded
@@ -1196,7 +1209,7 @@ baseline. Use public search terms only. Keep internal research in approved tools
 
 The same plugin serves OpenAI Codex 0.177 or later, on Windows and on Linux/WSL, from the same
 `plugin/` tree (decision 0206). When `install.sh` or `install.ps1` finds `codex`, it installs the
-plugin there too. A Claude Code or Codex session start repeats the sync once per plugin version.
+plugin there too. Outside Corp, session start can repeat the sync once per plugin version.
 Sync registers and trusts the gates in `~/.codex/hooks.json` and copies the five agent roles to
 `~/.codex/agents`. The gates share a launcher that runs the version Codex loads.
 `vbw codex remove` removes the plugin, its hooks and its managed roles.

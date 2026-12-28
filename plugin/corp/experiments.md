@@ -45,8 +45,9 @@ bounded retries, recovery and cleanup together. Define transition and stop crite
    directory run the bundled helper with absolute input paths, for example
    `python3 experiment.py scope.txt cells.py settings.json requirements.txt`.
    Both parties compute the ID. The reviewer checks complete inputs, small cases,
-   effects, resource bounds and cleanup. Check the ID before and after inspection.
-   A clean review ends with `EXPERIMENT READY <digest>`. Otherwise report findings.
+   whether the plan can answer the question, effects, resource bounds and cleanup.
+   Check the ID before and after inspection. A clean review ends with
+   `EXPERIMENT READY <digest>`. Otherwise report findings.
 3. Before each launch run the same helper with `--check "EXPERIMENT READY <digest>"`
    and the same files, using the exact line from the actual review. The helper only
    checks file identity. It cannot authenticate responses or inspect a remote runtime.
@@ -60,12 +61,28 @@ bounded retries, recovery and cleanup together. Define transition and stop crite
    package and bounds, including the findings and consequences. Obtain a new
    verdict. Continue independent work.
 
-## Before long, costly or bulk operations
+## Resources for long, costly or bulk operations
 
-- For long runs budget queue, setup, compute, transfer and cleanup. Distinguish
-  access expiry, process timeout, idle timeout and allocation deadline. Before
-  unattended work verify how the resource will be returned within budget even
-  if the client disappears. Otherwise use a suitable queue or a supervised window
+Apply also to local builds, tests and file processing. Local work alone needs
+no remote preflight, allocation or extra approval.
+
+- Minimise time to a verified result at full coverage, including queue, setup,
+  transfer and cleanup. Check authority, quotas, budget, shared load, input size
+  and peak memory. Use existing measurements. Sample representative work only
+  for a consequential uncertainty. Choose the fastest justified CPU, GPU, memory
+  and concurrency, including a full day if useful. Break ties by lower cost.
+  Capacity alone grants no spending or shared access.
+- Include useful scaling ranges and stop conditions in the applicable preflight.
+  Scale inside verified bounds without asking again. Recheck changes beyond them.
+  Account for remaining work and restart losses. Release unused capacity. On
+  memory pressure change chunking, reader or profile. Preserve all required inputs.
+- Base limits on requirements, actual constraints or measurements with headroom.
+  Distinguish a tool wait from access expiry, process timeout, idle timeout and
+  allocation deadline. If a timeout kills work, choose a sufficient wait or an
+  approved durable runner beforehand. After a wait ends check the original ID.
+  Resume monitoring healthy work. Investigate stalls and honour stop conditions.
+- Before unattended work verify how the resource will be returned within budget
+  even if the client disappears. Otherwise use a suitable queue or a supervised window
   with time to stop. Shortening computation alone cannot bound the allocation.
 - Before scaling verify that evidence survives both disconnect and resource release.
   Reuse matching checks. Prefer durable platform records. Otherwise keep permitted
@@ -105,7 +122,12 @@ continue local preparation and report the specific gap.
 
 ## Run and release
 
-- Reuse the normal authenticated session. Group unavoidable personal logins early.
+- Reuse the normal authenticated session. Prepare what you can before allocation.
+  Only if an immediate short personal login window follows allocation and owner
+  readiness is unknown, agree on timing once before reserving. Continue independent
+  work meanwhile. Give the app, tab, locator and known expiry. Only the owner
+  enters secrets in the official UI. Login grants no workload or tool permission.
+  If the window lapses, check the original job, budget and cleanup obligations.
   Resume on observed success. Never request a password in chat, save credentials,
   or ask the user to confirm a successful login. Expired access requires normal login.
   Allow a bounded manual retry only after clear rejection before execution, within
@@ -132,14 +154,13 @@ continue local preparation and report the specific gap.
   and known details. A time match or empty first page is inconclusive. Never repeat
   an uncertain submission. Verify saved output before resuming only proven missing
   or failed stages. Reject partial output. Keep missing evidence explicit.
-- Choose CPU or GPU for heavy work or meaningful total time saved, including queue,
-  setup and transfer. Try a small sample when unsure. Reuse computed features where valid.
-  Set a deadline and server-side expiry when available. Extend within bounds
+- Reuse computed features where valid. Set a deadline and server-side expiry
+  when available. Extend within bounds
   for active work only. Release while waiting for people or future data.
 - Before reporting platform results, verify the build, effective inputs, job states
   and saved artifacts. Check row identity, order and omissions. Reconcile every
   reported metric and cutoff against its reference where available. Mark gaps.
-- On success, failure, cancellation or timeout stop your processes,
+- On success, failure, cancellation or process timeout stop your processes,
   remove temporary data per policy and verify release. Preserve other work. For your
   otherwise idle dedicated server check actual shutdown and quota return. Closing a tab
   or kernel proves neither. If disconnected, record and report unconfirmed cleanup and

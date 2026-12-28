@@ -68,6 +68,17 @@ _COVERS = frozenset({"xargs", "sudo", "doas", "exec"})
 _LOOKUP_FLAGS = {"-v", "-V", "-p"}
 
 
+def cd_operands(argv: list[str]) -> list[str]:
+    """Directory arguments after options. A lone dash asks the shell for its previous directory."""
+    for index, word in enumerate(argv[1:], 1):
+        if word == "--":
+            rest = argv[index + 1:]
+            return [] if rest == ["-"] else rest
+        if not word.startswith("-"):
+            return argv[index:]
+    return []
+
+
 def commands(line: str) -> list[list[str]]:
     """argv of every command in `line`, wrappers and env assignments stripped.
 

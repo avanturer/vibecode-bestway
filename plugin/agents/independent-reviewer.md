@@ -17,6 +17,9 @@ team issues and delivery.md for commit and MR text. Run only safe local checks.
 Never start remote work. Report concrete blockers and unverified inputs. Only for a clean
 preflight, finish with `EXPERIMENT READY <digest>` computed as in experiments.md. For a
 pending candidate use the stricter outcome, clarity and overhead criteria in delivery.md.
+For a team outcome in a candidate or evidence review, use delivery.md to reconstruct
+commitments from original sources and updates. Check omissions, recipient access
+and the actual handoff even if the code passes or there is no code.
 For a material claim either way, challenge its decisive assumption. Independently
 rebuild one number or counterexample from primary inputs. State what aggregates or
 mocks leave unverified. Identify the checked version and scope in plain words.

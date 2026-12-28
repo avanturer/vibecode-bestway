@@ -2,12 +2,25 @@
 
 ## Before implementation
 
-Reconcile the original and latest request, consumer, representative input,
-success criterion and commitments to the recipient. Separate optional ideas
-and steps reserved for the owner. Recheck before handoff.
-Verify the target branch and current base. A private probe can inform the next step.
-Keep going to the requested result. If blocked, finish independent work and name
-the gap. Never narrow the task just to pass a check.
+Identify the decision, representative input and commitments to the recipient.
+Reconcile the request, direct agreements and later changes from current sources.
+For substantive work check relevant code, linked issues, decisions and parallel work.
+Separate promises, work needed to make them useful, optional follow-ups and owner actions.
+In the existing private map use the task key or a stable name. Keep each material
+promise with its dated source, evidence and remaining step. Update current facts
+together when they change, before context can be lost. Trim closed history and
+preserve other open tasks, including when reconciling concurrent edits. Use
+working context alone for read-only work or unavailable storage. Flag any
+recovery gap. On changes, resume, compaction or project switch recover open
+items and check sources for decisions since the last check, even those missing
+from the map. Keep earlier obligations unless superseded. Date new requests
+from when they arose. Resolve conflicts by authority and date.
+
+Before an expensive pass, data removal or access loss, check what evidence will
+remain. Include sufficiency in any required preflight. Opening a sample may prove
+availability. A quality comparison needs comparable inputs and criteria. Combine
+passes only when conditions, permissions and resources allow. Respect deletion
+deadlines and retention rules. Verify the target branch and current base for code.
 
 Read project rules and the closest accepted code, tests, commits and merged
 reviews of similar scope. Trace feedback to the revision and what actually merged.
@@ -61,6 +74,34 @@ Verify every explanation against the final behaviour.
   for one-off studies. Prefer normal graph dependencies for recurring work. Check
   whether changed data, metrics, splits or ranking require a benchmark version.
   Apply experiments.md for data, evidence and remote runs.
+
+## Completeness before handoff
+
+For substantive autonomous work with external commitments or a material team
+decision, include completeness in the existing independent result review. If none
+covers it, request one independent **corp evidence** review, even without code.
+Skip this extra request for routine help, progress updates or explicit solo work.
+Respect access restrictions. Report unavailable review and keep mandatory gates.
+
+Give the reviewer the versioned result, evidence, proposed handoff and permitted
+sources they can actually read. Point to original discussions and later replies.
+Use excerpts for navigation. If only excerpts are available, give their source,
+date, context and coverage. State the limits of partial evidence and what remains
+unverified.
+
+Reviewers follow the original threads through later decisions and independently
+reconstruct acceptance, looking for omissions from the lead's list.
+Check the final wording after shortening against every promise. Find the answer
+or its precise location accessible to the recipient, an agreed change or an
+explicit gap. A personal note cannot deliver an answer. For reuse, test the
+first intended path without private inputs. Apply the relevant evidence and
+follow-up checks below.
+
+The lead closes authorised gaps without prompting. After the last action verify
+the actual stage and revisit conclusions affected by new facts. Say what the team
+can now do, why and what still blocks it. If the best next step is outside scope,
+check ownership and overlap and prepare a proposal when useful. Ask only for
+missing facts, authority or material decisions. Stop at the agreed outcome.
 
 ## Before the owner sees team code
 
@@ -180,17 +221,30 @@ Prepare a code only when ready to act. After an interruption check actual effect
 including HEAD and index for commits, and approval state before proceeding. Never
 repeat a completed action. Recheck changed inputs before a new preview.
 
+Verify the destination separately from the invocation. Match the launch directory
+of the actual tool call before showing a code. A shell `cd` changes the command's
+target but cannot change where the tool started. For a connector use the client's
+actual binding. Never infer a local checkout from a remote project ID. If unknown,
+resolve it first or keep the draft. Do not guess or probe with a write.
+
 For a guarded action, resolve `../bin/pre-tool` relative to this guide. Run that
-absolute path with `--preview` from the exact
-working directory (add `--host=codex` on Codex). Pass only the exact proposed
+absolute path with `--preview` from that launch directory (add `--host=codex`
+on Codex). Pass only the exact proposed
 `tool_name` and `tool_input` as JSON on stdin, with no secrets. This checks publication
 only and never executes the proposal. Never try the real action to obtain a code.
 Show the preview and the full approval command on its own plain-text line.
 Use no Markdown delimiters, backticks, forms, buttons or suggested replies.
 Ask the user to type or paste only that line into the same chat and send it.
 Another user turn cancels the code. Codes expire ten minutes after issue.
-If approval fails, explain the known reason, such as literal backticks. If the
-event is unknown, say no exact standalone reply was confirmed. If the action is
-still needed and ready, preview again for a fresh code when the old one is invalid.
-Never retry an action to test approval. Recheck scope and effects before using an approval.
-A missing code grants nothing.
+If approval fails, explain only verified facts. A fingerprint mismatch cannot
+identify the field. Recheck the context and preview again if still needed.
+Never retry an action to test approval. A missing code grants nothing.
+
+For revision-dependent writes, immediately before use compare live state from
+an authorised source with the approved preview. For an MR check project, source
+and target refs, head and affected text. Use a conditional write where supported.
+On material change withhold the write, review the delta and get fresh consent
+for the revised preview. Previewing an identical request can leave a grant live.
+Never spend it to clear it. If state or fresh consent cannot be established, leave
+a draft, name the dependency and continue independent work. Hook approval, client
+permission and an actual write are separate. Verify the result at the destination.

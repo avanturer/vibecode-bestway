@@ -2,9 +2,10 @@
 
 ## Before filing
 
-Use the team's tracker for shared work. A private Bestway card has no standing
-there. Check when the project requires an issue or key. Keep permitted private
-investigation moving while preparing the card. Respect any earlier required gate.
+Use the team's tracker for shared work. A private Bestway card cannot replace
+a required issue. Check when an issue or key is needed. If the team has no
+tracker, use its usual handoff. Keep permitted private investigation moving
+while preparing the card. Respect any earlier required gate.
 
 - Check current onboarding, the project's form and workflow, and comparable
   recent issues through completion. Compare like work, such as investigations,
@@ -20,9 +21,20 @@ investigation moving while preparing the card. Respect any earlier required gate
 
 ## Prepare and check the change
 
-Match the team's language and level of detail. Name the concrete result in the
-title. Add just enough to explain scope or reproduce a finding. Link detailed
-evidence where the team keeps it. Avoid templates, repeated MR text and work logs.
+Write like a teammate. Match the team's language, form and level of detail.
+Name the result in the title. A colleague without the chat should understand
+why it matters, what counts as done and where to verify it. Distinguish agreed
+scope from a proposed approach. Include enough to reproduce a finding when
+relevant. Link details where the team keeps them. Omit work logs, internal
+instructions and duplicated text.
+
+Before proposing an update, check the current card, linked work and automation.
+If colleagues can already tell what to expect, how to verify it and who needs
+to act, skip the write unless the workflow requires it or a fact is wrong.
+Combine related changes. Raise urgent blockers promptly and meet required
+deadlines. For a scope change, amend only the affected text and keep the
+reason and any earlier result clear. For a decision, blocker or handoff,
+choose the usual place once, such as a comment, field or status change.
 
 Before showing the owner a proposed creation, edit, comment or transition,
 arrange independent corp pending candidate review of the card itself. Give the
@@ -34,15 +46,15 @@ facts. Review changed parts and affected decisions.
 
 Only the lead may act. Preview visibility, notifications and integrations.
 Require separate +publish for each write, even in a browser. Recheck duplicates
-before creating and current state before changing. If the proposal changes,
-review the change and renew approval. After a write read back the saved record.
+before creating and current state before changing. Preserve colleagues' edits.
+Skip a change already made. If the proposal changes, review the change and
+renew approval. After a write read back the saved record.
 Resolve uncertain results before retrying. Never post in messengers.
 
 ## Follow through
 
 Use the verified key and team convention across branch, commits, MR and results.
-Check what the integration already did. Distinguish human decisions from bot
-activity. Update only for decisions, useful results, real blockers or handoff.
+Distinguish human decisions from bot activity.
 Include reproducible conditions, negative results and limitations where relevant.
 Review can reopen. Close only after verifying the original outcome and the
 team's completion rules. Green CI or a merged MR alone cannot establish closure.

@@ -814,7 +814,7 @@ def _moved_to(event: HookEvent, cwd: str) -> str:
     for argv in shellcmd.commands(str(event.tool_input.get("command") or "")):
         if argv[0] != "cd":
             break
-        named = [word for word in argv[1:] if not word.startswith("-")]
+        named = shellcmd.cd_operands(argv)
         if len(named) != 1 or "$" in named[0] or "`" in named[0]:
             return ""
         here = os.path.join(here or cwd, os.path.expanduser(named[0]))

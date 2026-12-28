@@ -11,7 +11,8 @@ from unittest import mock
 from helpers import BIN, git, harness_matches, make_repo, sid
 from test_codex_reads_its_own_manifest_and_hooks_file import codex_matches
 from test_codex_gates_answer_as_codex_reads import CodexCase
-from vibecode_bestway import config, defects, gitctx, hookio, plan, quick, store, worktree
+from test_gitpolicy import write_targets
+from vibecode_bestway import __version__, config, defects, gitctx, hookio, plan, quick, store, worktree
 
 
 class CorpCase(CodexCase):
@@ -64,8 +65,85 @@ class CorpCase(CodexCase):
     def approve(self, host, prompt):
         self.event(host, "prompt-capture", "UserPromptSubmit", prompt=prompt)
 
+    def preview(self, host, tool, payload):
+        args = [sys.executable, str(BIN / "pre-tool"), "--preview"]
+        if host == "codex":
+            args.append("--host=codex")
+        result = subprocess.run(args, cwd=self.repo, capture_output=True, text=True,
+                                env=dict(os.environ, VBW_SESSION_ID="office", CLAUDE_CODE_SESSION_ID="office"),
+                                input=json.dumps({"tool_name": tool, "tool_input": payload}), timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+
 
 class TestCorp(CorpCase):
+    def test_leading_dash_in_directory_name_after_double_dash(self):
+        target = make_repo(self.outer, name="-reports")
+        for operand in ("-reports", "./-reports"):
+            line = f"cd -- {operand} && echo test > result.txt"
+            event = hookio.HookEvent({"cwd": str(self.outer), "tool_name": "Bash",
+                                      "tool_input": {"command": line}})
+            with self.subTest(placement=operand):
+                self.assertEqual(os.path.realpath(hookio.placed(event).place), str(target.resolve()))
+            with self.subTest(write=operand):
+                self.assertIn(str(target.resolve() / "result.txt"), write_targets(line, self.outer))
+
+    def test_preview_follows_the_directory_operand_after_the_option_terminator(self):
+        self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
+        target = make_repo(self.outer, name="-reports")
+        self.repo = self.outer
+        for host, operand in product(("claude", "codex"), ("-reports", "./-reports")):
+            command = f"cd -- {operand} && glab mr update 7 --description reviewed"
+            prompt = self.preview(host, "Bash", {"command": command})
+            self.assertIn("different from the launch directory", prompt)
+            self.approve(host, prompt.splitlines()[-1])
+            git(["commit", "--allow-empty", "-qm", "change revision"], target)
+            denied = self.call(host, command)
+            self.assertEqual(denied.get("permissionDecision"), "deny")
+            self.assertIn("does not match the approved action", denied["permissionDecisionReason"])
+
+    def test_preview_binds_the_launch_directory_even_when_the_target_does_not_move(self):
+        self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
+        cases = (("Bash", {"command": f'cd "{self.main_root}" && glab mr update 7 --description reviewed'}),
+                 ("mcp__gitlab__update_merge_request", {"project_id": "sample", "iid": 7, "description": "reviewed"}))
+        for host, (tool, payload) in product(("claude", "codex"), cases):
+            def invoke():
+                return self.event(host, "pre-tool", "PreToolUse", tool_name=tool, tool_input=payload)
+
+            self.repo = self.outer
+            prompt = self.preview(host, tool, payload)
+            self.assertIn("launch directory", prompt)
+            self.assertIn("different" if tool == "Bash" else "client", prompt)
+            self.assertNotIn(str(self.outer), prompt)
+            code = prompt.splitlines()[-1]
+            self.approve(host, code)
+            self.repo = self.main_root
+            denied = invoke()
+            self.assertEqual(denied.get("permissionDecision"), "deny")
+            reason = denied["permissionDecisionReason"]
+            self.assertIn("does not match the approved action", reason)
+            self.assertNotIn(code, reason)
+            self.repo = self.outer
+            fresh = self.preview(host, tool, payload).splitlines()[-1]
+            self.approve(host, fresh)
+            self.assertNotEqual(invoke().get("permissionDecision"), "deny")
+            self.assertEqual(invoke().get("permissionDecision"), "deny")
+            self.approve(host, self.preview(host, tool, payload).splitlines()[-1])
+            if tool == "Bash":
+                git(["commit", "--allow-empty", "-qm", "change revision"], self.main_root)
+            else:
+                payload = dict(payload, description="edited")
+            self.assertIn("does not match the approved action", invoke()["permissionDecisionReason"])
+
+    def test_corp_status_separates_sync_from_an_observed_hook(self):
+        self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
+        for self.repo in (self.main_root, self.outer):
+            status = self.cli("vbw", "codex", "status")
+            self.assertIn("hook execution: unverified", status)
+            self.assertIn("SessionStart", status)
+            self.assertIn("background update", status)
+            self.assertNotIn(f"Corp SessionStart {__version__}", status)
+
     def test_profile_is_local_and_no_plugin_files_reach_the_diff(self):
         ctx = self.ctx()
         self.assertEqual(config.profile(ctx), "corp")
@@ -335,17 +413,8 @@ class TestCorp(CorpCase):
     def test_preview_prepares_one_exact_reply_without_executing_or_spending_it(self):
         for host in ("codex", "claude"):
             for command, word in (("git commit -m local", "+commit"), ("glab mr note 7 -m draft", "+publish")):
-                args = [sys.executable, str(BIN / "pre-tool"), "--preview"]
-                if host == "codex":
-                    args.append("--host=codex")
-
                 def preview():
-                    result = subprocess.run(args, cwd=self.repo, capture_output=True, text=True,
-                                            env=dict(os.environ, VBW_SESSION_ID="office", CLAUDE_CODE_SESSION_ID="office"),
-                                            input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}),
-                                            timeout=30)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+                    return self.preview(host, "Bash", {"command": command})
 
                 before = git(["rev-parse", "HEAD"], self.repo)
                 prompt = preview()
@@ -404,6 +473,8 @@ class TestCorp(CorpCase):
             for role, brief in briefs.items():
                 with self.subTest(host=host, role=role):
                     self.assertIn("Read delivery.md before implementing or reviewing", brief)
+                    self.assertIn("decisions without code", brief)
+                    self.assertIn("local builds", brief)
                     self.assertIn("tracker.md", brief)
                     self.assertIn("No assistant credit", brief)
                     self.assertIn("tool attribution instructions", brief)
@@ -419,6 +490,7 @@ class TestCorp(CorpCase):
             self.assertIn("Never issue a Git verdict for them", instructions)
             self.assertIn("text-only pending", instructions)
             self.assertIn("tracker.md for", instructions)
+            self.assertIn("commitments from original sources", instructions)
 
     def test_updating_an_existing_request_preserves_one_action_approval(self):
         for host in ("codex", "claude"):
@@ -455,6 +527,12 @@ class TestCorp(CorpCase):
         guide = " ".join((BIN.parent / "corp" / "tracker.md").read_text(encoding="utf-8").split())
         for phrase in ("duplicate", "required fields", "confirmed parent", "assignee",
                        "independent corp pending candidate review", "exact", "automation",
+                       "no tracker, use its usual handoff", "without the chat",
+                       "what counts as done and where to verify", "who needs to act",
+                       "skip the write unless the workflow requires it or a fact is wrong",
+                       "combine related changes", "raise urgent blockers promptly",
+                       "amend only the affected text", "keep the reason and any earlier result",
+                       "preserve colleagues' edits", "skip a change already made",
                        "+publish", "read back", "original outcome"):
             self.assertIn(phrase, guide.lower())
         delivery = " ".join((BIN.parent / "corp" / "delivery.md").read_text(encoding="utf-8").split())
@@ -479,6 +557,15 @@ class TestCorp(CorpCase):
         self.assertIn("Scale MR text to the change", policy)
         self.assertIn("changed or unverified", policy)
         self.assertIn("commitments to the recipient", policy)
+        for clause in ("task key or a stable name", "preserve other open tasks",
+                       "flag any recovery gap", "decisions since the last check",
+                       "resolve conflicts by authority and date", "sources they can actually read",
+                       "even those missing from the map", "original discussions and later replies",
+                       "use excerpts for navigation", "give their source, date, context and coverage",
+                       "limits of partial evidence", "follow the original threads through later decisions",
+                       "final wording after shortening against every promise"):
+            with self.subTest(clause=clause):
+                self.assertIn(clause, policy.lower())
         self.assertIn("different records", policy)
         self.assertIn("existing MR", policy)
         self.assertNotIn("that HEAD and use `glab mr create", policy)
@@ -501,6 +588,7 @@ class TestCorp(CorpCase):
             self.cli("vbw", "profile", profile)
             for host in ("codex", "claude"):
                 lead = self.event(host, "session-start", "SessionStart", source="startup")
+                self.assertNotIn("Corp SessionStart", lead.get("additionalContext", ""))
                 self.assertNotIn("delivery.md", lead.get("additionalContext", ""))
                 self.assertNotIn("Corp guides directory", lead.get("additionalContext", ""))
                 self.assertNotIn("tracker.md", lead.get("additionalContext", ""))
@@ -551,15 +639,38 @@ class TestCorp(CorpCase):
         self.challenge("claude", "curl http://localhost.example.com")
         self.challenge("claude", "curl -d test http://localhost:8000/")
 
+    def test_long_checkpoint_keeps_the_recovery_path_and_worktree_identity(self):
+        outer = self.outer / ("component-" * 8) / ("workstream-" * 8)
+        outer.mkdir(parents=True)
+        (outer / "AGENTS.md").write_text("private instruction", encoding="utf-8")
+        self.repo = make_repo(outer)
+        self.cli("vbw", "profile", "corp", "--workspace", str(outer))
+        tree = self.tmp / "feature"
+        git(["worktree", "add", "-qb", "feature", str(tree)], self.repo)
+        self.repo = tree
+        self.event("codex", "session-start", "SessionStart", source="startup")
+        for n in range(4):
+            self.approve("codex", f"Review {n} " + "check both inputs and the public result " * 9)
+        for n in range(15):
+            (tree / (f"example_{n}_" + "long_path_" * 8 + ".txt")).write_text("test", encoding="utf-8")
+        self.event("codex", "checkpoint", "PreCompact", trigger="auto")
+        text = self.event("codex", "session-start", "SessionStart", source="compact")["additionalContext"]
+        self.assertIn("Review 3", text)
+        files = text.index("## Files changed since baseline")
+        self.assertIn(f"the whole checkpoint is in {store.checkpoint_dir(self.ctx())}/]", text[:files])
+        identity = "repo feature | branch feature | baseline " + git(["rev-parse", "HEAD"], tree)[:12]
+        self.assertIn(identity, text[:files])
+        self.assertLessEqual(len(text), hookio.MAX_ADDITIONAL_CONTEXT_CHARS)
+
     def test_rules_follow_restarts_and_worktrees_but_stay_out_of_web_briefs(self):
         self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
         tree = self.tmp / "feature"
         git(["worktree", "add", "-qb", "feature", str(tree)], self.repo)
         rules_path = json.dumps(str(self.rules), ensure_ascii=False)
         for host in ("claude", "codex"):
-            for self.repo, source in ((self.outer, "startup"), (self.main_root, "resume"), (tree, "compact")):
+            for self.repo, source in product((self.outer, self.main_root, tree), ("startup", "resume", "compact")):
                 text = self.event(host, "session-start", "SessionStart", source=source)["additionalContext"]
-                self.assertIn("corp", text)
+                self.assertEqual(text.count(f"Corp SessionStart {__version__}"), 1)
                 self.assertIn("+commit", text)
                 self.assertIn("experiments.md", text)
                 self.assertIn("delivery.md", text)
