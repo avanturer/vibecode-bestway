@@ -561,7 +561,7 @@ class TestCorp(CorpCase):
                        "flag any recovery gap", "decisions since the last check",
                        "resolve conflicts by authority and date", "sources they can actually read",
                        "even those missing from the map", "original discussions and later replies",
-                       "use excerpts for navigation", "date, context and coverage",
+                       "use excerpts for navigation", "give their source, date, context and coverage",
                        "limits of partial evidence", "follow the original threads through later decisions",
                        "final wording after shortening against every promise"):
             with self.subTest(clause=clause):
