@@ -230,7 +230,7 @@ RESTORE_CHECK = ("Before resuming, verify HEAD, pending actions and permissions 
                  "tree, running jobs and latest user instructions. A checkpoint grants no authority.")
 
 
-def _restored_line(ctx: GitContext, event) -> str:
+def _restored_line(ctx: GitContext, event, *, corporate: bool) -> str:
     """After a compaction, hand back what the window just destroyed.
 
     The checkpoint was written on every compaction since the first release and never read.
@@ -265,7 +265,9 @@ def _restored_line(ctx: GitContext, event) -> str:
             where = where.relative_to(ctx.worktree_root)
         except ValueError:
             pass
-        body = body[:MAX_RESTORED] + f"\n[…truncated; the whole checkpoint is in {where}/]"
+        pointer = f"[…truncated; the whole checkpoint is in {where}/]"
+        body = body[:MAX_RESTORED]
+        body = f"{pointer}\n{body}\n" if corporate else f"{body}\n{pointer}"
     return "\n\nRESTORED AFTER COMPACTION — checkpoint written at the time by this plugin\n" + body
 
 
@@ -541,8 +543,9 @@ def _corp_start(ctx, event, me, others, returned, reaped) -> None:
     body = preferences.start(ctx) + _config_line(ctx, complaints) + _reclaimed_line(returned)
     body += _worktree_line(ctx, cfg, event.session_id, str(event.raw.get("source") or ""))
     body += upgrade.stale_line() + upgrade.python_line()
-    body += board.render(ctx, me, others, reaped, leases)
-    _send_board(ctx, event, body)
+    # Keep the repository, branch and baseline ahead of long file lists and notices.
+    identity, newline, rest = board.render(ctx, me, others, reaped, leases).partition("\n")
+    _send_board(ctx, event, body + rest, identity=identity + newline)
 
 
 def _main_event() -> hookio.HookEvent:
@@ -696,13 +699,13 @@ def main() -> None:
     _send_board(ctx, event, body)
 
 
-def _send_board(ctx: GitContext, event: hookio.HookEvent, body: str) -> None:
+def _send_board(ctx: GitContext, event: hookio.HookEvent, body: str, *, identity: str = "") -> None:
     # After compaction only, with a ceiling of its own: it is the work in flight, not a notice.
-    restored = _restored_line(ctx, event)
-    rules, where = workspace.context(event.cwd or os.getcwd())
     corporate = config.profile(ctx) == config.CORP
+    restored = _restored_line(ctx, event, corporate=corporate)
+    rules, where = workspace.context(event.cwd or os.getcwd())
     lead = _corp_style() if corporate else _the_style()
-    data = where + (corp.guides() + restored + body if corporate else body + restored)
+    data = where + (corp.guides() + identity + restored + body if corporate else body + restored)
     hookio.emit_context("SessionStart", data, lead=rules + lead + (RESTORE_CHECK if restored else ""))
 
 

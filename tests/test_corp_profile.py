@@ -641,8 +641,10 @@ class TestCorp(CorpCase):
         self.event("codex", "checkpoint", "PreCompact", trigger="auto")
         text = self.event("codex", "session-start", "SessionStart", source="compact")["additionalContext"]
         self.assertIn("Review 3", text)
-        self.assertIn(f"the whole checkpoint is in {store.checkpoint_dir(self.ctx())}/]", text)
-        self.assertIn("repo feature | branch feature | baseline " + git(["rev-parse", "HEAD"], tree)[:12], text)
+        files = text.index("## Files changed since baseline")
+        self.assertIn(f"the whole checkpoint is in {store.checkpoint_dir(self.ctx())}/]", text[:files])
+        identity = "repo feature | branch feature | baseline " + git(["rev-parse", "HEAD"], tree)[:12]
+        self.assertIn(identity, text[:files])
         self.assertLessEqual(len(text), hookio.MAX_ADDITIONAL_CONTEXT_CHARS)
 
     def test_rules_follow_restarts_and_worktrees_but_stay_out_of_web_briefs(self):
