@@ -527,6 +527,8 @@ class TestCorp(CorpCase):
         guide = " ".join((BIN.parent / "corp" / "tracker.md").read_text(encoding="utf-8").split())
         for phrase in ("duplicate", "required fields", "confirmed parent", "assignee",
                        "independent corp pending candidate review", "exact", "automation",
+                       "without the chat", "where to verify", "skip the write",
+                       "combine related changes", "preserve colleagues' edits",
                        "+publish", "read back", "original outcome"):
             self.assertIn(phrase, guide.lower())
         delivery = " ".join((BIN.parent / "corp" / "delivery.md").read_text(encoding="utf-8").split())
@@ -551,6 +553,11 @@ class TestCorp(CorpCase):
         self.assertIn("Scale MR text to the change", policy)
         self.assertIn("changed or unverified", policy)
         self.assertIn("commitments to the recipient", policy)
+        for clause in ("preserve other open tasks", "since the last check",
+                       "follow the original threads", "limits of partial evidence",
+                       "final wording after shortening"):
+            with self.subTest(clause=clause):
+                self.assertIn(clause, policy.lower())
         self.assertIn("different records", policy)
         self.assertIn("existing MR", policy)
         self.assertNotIn("that HEAD and use `glab mr create", policy)

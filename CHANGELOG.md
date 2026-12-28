@@ -7,6 +7,8 @@
 - The existing reviewer checks the team's original commitments against the handoff,
   including decisions without code. Corp guides cover short login windows, resource
   scaling and continued monitoring when a tool stops waiting.
+- Corp groups useful tracker updates, skips duplicates and checks later
+  agreements against the final wording a colleague will see.
 
 ## v4.12.0
 

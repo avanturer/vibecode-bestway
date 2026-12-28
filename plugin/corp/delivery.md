@@ -6,10 +6,15 @@ Identify the decision, representative input and commitments to the recipient.
 Reconcile the request, direct agreements and later changes from current sources.
 For substantive work check relevant code, linked issues, decisions and parallel work.
 Separate promises, work needed to make them useful, optional follow-ups and owner actions.
-In the existing private map link each material promise to its task, dated source,
-evidence and open gap. Use working context alone for read-only work or if storage
-is unavailable. On changes, resume, compaction or project switch recover open items.
-Keep earlier obligations unless superseded. Date new requests from when they arose.
+In the existing private map use the task key or a stable name. Keep each material
+promise with its dated source, evidence and remaining step. Update current facts
+together when they change, before context can be lost. Trim closed history and
+preserve other open tasks, including when reconciling concurrent edits. Use
+working context alone for read-only work or unavailable storage. Flag any
+recovery gap. On changes, resume, compaction or project switch recover open
+items and check sources for decisions since the last check, even those missing
+from the map. Keep earlier obligations unless superseded. Date new requests
+from when they arose. Resolve conflicts by authority and date.
 
 Before an expensive pass, data removal or access loss, check what evidence will
 remain. Include sufficiency in any required preflight. Opening a sample may prove
@@ -78,13 +83,19 @@ covers it, request one independent **corp evidence** review, even without code.
 Skip this extra request for routine help, progress updates or explicit solo work.
 Respect access restrictions. Report unavailable review and keep mandatory gates.
 
-Give the reviewer permitted original sources and updates, the versioned result,
-evidence and proposed handoff. Independently reconstruct acceptance from those
-sources. Look for an omission even from the lead's list. Check the shortest
-summary against every promise. Find the answer or its precise location accessible
-to the recipient, an agreed change or an explicit gap. A personal note cannot
-deliver an answer. For reuse, test the first intended path without private inputs.
-Apply the relevant evidence and follow-up checks below.
+Give the reviewer the versioned result, evidence, proposed handoff and permitted
+sources they can actually read. Point to original discussions and later replies.
+Use excerpts for navigation. If only excerpts are available, give their source,
+date, context and coverage. State the limits of partial evidence and what remains
+unverified.
+
+Reviewers follow the original threads through later decisions and independently
+reconstruct acceptance, looking for omissions from the lead's list.
+Check the final wording after shortening against every promise. Find the answer
+or its precise location accessible to the recipient, an agreed change or an
+explicit gap. A personal note cannot deliver an answer. For reuse, test the
+first intended path without private inputs. Apply the relevant evidence and
+follow-up checks below.
 
 The lead closes authorised gaps without prompting. After the last action verify
 the actual stage and revisit conclusions affected by new facts. Say what the team
