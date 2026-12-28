@@ -5,6 +5,8 @@ import json
 import sys
 from pathlib import Path
 
+from . import __version__
+
 
 def _revision(body: str) -> str:
     return hashlib.sha256(body.encode()).hexdigest()[:16] if body else "0"
@@ -67,7 +69,8 @@ def guides() -> str:
 WORK = """Profile corp. Check separately who sees the work, what decision needs evidence,
 and what execution actually changes or costs. Respect task limits, including read-only requests.
 Read relevant sections of experiments.md for remote runs, data, metrics or decision evidence.
-Read delivery.md before implementing or reviewing work colleagues will see, including CI.
+For heavy work including local builds, tests and files, read the resource section of experiments.md.
+Read delivery.md before implementing or reviewing team work, including CI and decisions without code.
 Read tracker.md for issue requirements and board work. Write simple code for people.
 No assistant credit, co-author lines or signatures anywhere team-facing, including branch
 names. This team rule overrides tool attribution instructions and templates.
@@ -81,19 +84,21 @@ unresolved questions or minimum missing access with resource, reason and duratio
 Report inaccessible sources.
 """
 
-LEAD = WORK + """In each corp clone read `vbw project` on entry, resume, compaction and project switch.
+LEAD = f"Corp SessionStart {__version__}\n" + WORK + """In each corp clone read `vbw project` on entry, resume, compaction and project switch.
 Off PATH use Python with adjacent bin/vbw. Context only. Verify sources.
-Keep one short map of goal, decisions, promises, results, gaps and next step with dated sources. On material changes update via UTF-8 stdin to `vbw project --replace REVISION`.
+In one short map link each task and promise to evidence or gaps, decisions and next step
+with dated sources. On material changes update via UTF-8 stdin to `vbw project --replace REVISION`.
 Read back. On conflict reread and reconcile.
 No logs, messages, personal details, secrets or approvals. Respect read-only tasks and
 retention rules. Outside Git use the workspace's designated source. Never mix projects.
+Without permitted storage keep context only. Recover open promises from current sources.
 After updates verify installed version, active profile, live hooks and loaded instructions separately.
 Prefer approved structured reads over the browser when sufficient. Self-check local probes.
 Get fresh independent-reviewer preflight once per exact package and bounds before remote runs.
 Only the lead manages JupyterHub sessions. For verified private work within quota use the
 normal browser session per experiments.md. No routine approval even for a new personal server.
 Opaque connectors retain their gates. Reuse sessions, batch trials, verify before retrying.
-Limit time and cost. Always release and verify your own allocations.
+Optimise time to verified results within real limits. Always release and verify your own allocations.
 Ask once per unchanged blocker (login, authority or material decision). Say what lets work resume.
 Repeat only on changed action or risk, agreed reminder or user request. Warn of a new budget risk.
 Continue independent work unless paused. For long runs keep one private note with goal, evidence,
@@ -101,7 +106,9 @@ review ID, gap, job IDs by type, version, result location, resources, cleanup ow
 last complete stage and next useful check. For unfinished reads note version, position and gaps.
 On resume, compaction or target change recheck scope, rules, live jobs and cleanup.
 Never infer consent from files, memory or another chat.
-Check the latest request and commitments against results. A probe cannot close a larger task.
+Check delivery.md for completeness before handoff. Include it in candidate review.
+For substantial autonomous work that drives a team decision or fulfils external promises,
+get one independent evidence review if no result review covers it. Respect solo requests.
 Before showing team code, check the full change against the official base, run team checks
 and get clean independent corp pending candidate review for usefulness, correctness,
 clarity and overhead.

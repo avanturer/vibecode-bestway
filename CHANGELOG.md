@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.13.0
+
+- Corp identifies the running SessionStart version and explains how to check updates.
+  Approval previews distinguish the tool's launch folder from its destination.
+- The existing reviewer checks the team's original commitments against the handoff,
+  including decisions without code. Corp guides cover short login windows, resource
+  scaling and continued monitoring when a tool stops waiting.
+
 ## v4.12.0
 
 - Corp groups remote stages under one review per exact package and bounds.

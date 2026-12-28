@@ -57,22 +57,23 @@ def capture(event: hookio.HookEvent) -> None:
             hostos.unlink(path)
 
 
-def _claim(event: hookio.HookEvent, action: str, word: str, *, corporate: bool) -> str:
-    """Issue a challenge or consume its grant under the same lock, storing no command or text."""
+def _claim(event: hookio.HookEvent, action: str, word: str, *, corporate: bool) -> tuple[str, bool]:
+    """Return the challenge and whether it replaced a live grant for a different action."""
     path = _path(event)
     with store.file_lock(path.with_suffix(".lock")):
         record = store.read_json(path)
-        if _fresh(record) and record.get("action") == action:
+        fresh = _fresh(record)
+        if fresh and record.get("action") == action:
             if record.get("approved") is True:
                 if event.event_name == "ApprovalPreview":
                     hookio.deny_tool("This exact action is already approved. Preview spent no approval.")
                 hostos.unlink(path)
-                return ""
+                return "", False
             if corporate and record.get("code"):
-                return record["code"]
+                return record["code"], False
         code = secrets.token_hex(6)
         store.write_json(path, {"at": int(time.time()), "word": word, "code": code, "action": action})
-        return code
+        return code, fresh and record.get("approved") is True
 
 
 def _remote(program: str, args: list[str]) -> bool:
@@ -878,6 +879,20 @@ def _merge_consent(event: hookio.HookEvent, target: Path) -> None:
     config.spend_word(ctx, config.APPROVE_MERGE, founder.chat_of(ctx, event.session_id))
 
 
+def _approval_context(event: hookio.HookEvent, target: Path, changed: bool) -> str:
+    notice = ""
+    if changed:
+        notice = "This request does not match the approved action. The differing field is unknown. "
+    if event.event_name != "ApprovalPreview":
+        return notice
+    if event.tool_name == "Bash":
+        relation = "same as" if target == Path(event.cwd) else "different from"
+        notice += f"The command target directory is {relation} the launch directory. "
+    else:
+        notice += "Use the client's actual launch directory. "
+    return notice + "Match the launch directory and exact tool input. Verify the destination separately. "
+
+
 def _confirm(event: hookio.HookEvent, root: Path, argv: list[str], target: Path, *, corporate: bool) -> None:
     word = "+publish"
     if _history(argv):
@@ -887,9 +902,10 @@ def _confirm(event: hookio.HookEvent, root: Path, argv: list[str], target: Path,
         if not hookio.common_dir_of(str(target)):
             hookio.deny_tool("Run the commit inside the verified checkout.")
         word = "+commit"
-    code = _claim(event, _action(event, root, target, word), word, corporate=corporate)
+    code, changed = _claim(event, _action(event, root, target, word), word, corporate=corporate)
     if code:
-        hookio.deny_tool("Stop. Show the user the exact action, target, visible content, revision, "
+        notice = _approval_context(event, target, changed) if corporate else ""
+        hookio.deny_tool(notice + "Stop. Show the user the exact action, target, visible content, revision, "
                          "checks and risks. Show the full command below on its own line as plain text. "
                          "No Markdown, backticks, forms, buttons or suggested replies. Ask them to type "
                          "or paste just that line into this chat and send it within ten minutes for one use. "
