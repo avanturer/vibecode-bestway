@@ -527,8 +527,12 @@ class TestCorp(CorpCase):
         guide = " ".join((BIN.parent / "corp" / "tracker.md").read_text(encoding="utf-8").split())
         for phrase in ("duplicate", "required fields", "confirmed parent", "assignee",
                        "independent corp pending candidate review", "exact", "automation",
-                       "without the chat", "where to verify", "skip the write",
-                       "combine related changes", "preserve colleagues' edits",
+                       "no tracker, use its usual handoff", "without the chat",
+                       "what counts as done and where to verify", "who needs to act",
+                       "skip the write unless the workflow requires it or a fact is wrong",
+                       "combine related changes", "raise urgent blockers promptly",
+                       "amend only the affected text", "keep the reason and any earlier result",
+                       "preserve colleagues' edits", "skip a change already made",
                        "+publish", "read back", "original outcome"):
             self.assertIn(phrase, guide.lower())
         delivery = " ".join((BIN.parent / "corp" / "delivery.md").read_text(encoding="utf-8").split())
@@ -553,9 +557,13 @@ class TestCorp(CorpCase):
         self.assertIn("Scale MR text to the change", policy)
         self.assertIn("changed or unverified", policy)
         self.assertIn("commitments to the recipient", policy)
-        for clause in ("preserve other open tasks", "since the last check",
-                       "follow the original threads", "limits of partial evidence",
-                       "final wording after shortening"):
+        for clause in ("task key or a stable name", "preserve other open tasks",
+                       "flag any recovery gap", "decisions since the last check",
+                       "resolve conflicts by authority and date", "sources they can actually read",
+                       "even those missing from the map", "original discussions and later replies",
+                       "use excerpts for navigation", "date, context and coverage",
+                       "limits of partial evidence", "follow the original threads through later decisions",
+                       "final wording after shortening against every promise"):
             with self.subTest(clause=clause):
                 self.assertIn(clause, policy.lower())
         self.assertIn("different records", policy)
