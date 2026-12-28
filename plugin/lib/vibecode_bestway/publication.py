@@ -394,7 +394,7 @@ def _moved(bases: set[Path], folders: list[str]) -> set[Path]:
 
 
 def _after_cd(here: set[Path], argv: list[str], definite: bool) -> set[Path]:
-    named = [word for word in argv[1:] if not word.startswith("-")]
+    named = shellcmd.cd_operands(argv)
     if len(named) != 1:
         return here
     moved = _moved(here, [str(Path(named[0]).expanduser())])
@@ -500,7 +500,8 @@ def _indirect(part: shellcmd.Command) -> bool:
 
 def _plain_cd(part: shellcmd.Command) -> bool:
     words = part.argv()
-    return (part.joint == "&&" and words[:-1] in (["cd"], ["cd", "--"]) and words[-1] != "-"
+    return (part.joint == "&&" and words[:-1] in (["cd"], ["cd", "--"])
+            and bool(shellcmd.cd_operands(words))
             and not part.redirections and not any(w.expands for w in part.words))
 
 
@@ -886,7 +887,7 @@ def _approval_context(event: hookio.HookEvent, target: Path, changed: bool) -> s
     if event.event_name != "ApprovalPreview":
         return notice
     if event.tool_name == "Bash":
-        relation = "same as" if target == Path(event.cwd) else "different from"
+        relation = "the same as" if target == Path(event.cwd) else "different from"
         notice += f"The command target directory is {relation} the launch directory. "
     else:
         notice += "Use the client's actual launch directory. "

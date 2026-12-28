@@ -11,6 +11,7 @@ from unittest import mock
 from helpers import BIN, git, harness_matches, make_repo, sid
 from test_codex_reads_its_own_manifest_and_hooks_file import codex_matches
 from test_codex_gates_answer_as_codex_reads import CodexCase
+from test_gitpolicy import write_targets
 from vibecode_bestway import __version__, config, defects, gitctx, hookio, plan, quick, store, worktree
 
 
@@ -76,6 +77,31 @@ class CorpCase(CodexCase):
 
 
 class TestCorp(CorpCase):
+    def test_leading_dash_in_directory_name_after_double_dash(self):
+        target = make_repo(self.outer, name="-reports")
+        for operand in ("-reports", "./-reports"):
+            line = f"cd -- {operand} && echo test > result.txt"
+            event = hookio.HookEvent({"cwd": str(self.outer), "tool_name": "Bash",
+                                      "tool_input": {"command": line}})
+            with self.subTest(placement=operand):
+                self.assertEqual(os.path.realpath(hookio.placed(event).place), str(target.resolve()))
+            with self.subTest(write=operand):
+                self.assertIn(str(target.resolve() / "result.txt"), write_targets(line, self.outer))
+
+    def test_preview_follows_the_directory_operand_after_the_option_terminator(self):
+        self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
+        target = make_repo(self.outer, name="-reports")
+        self.repo = self.outer
+        for host, operand in product(("claude", "codex"), ("-reports", "./-reports")):
+            command = f"cd -- {operand} && glab mr update 7 --description reviewed"
+            prompt = self.preview(host, "Bash", {"command": command})
+            self.assertIn("different from the launch directory", prompt)
+            self.approve(host, prompt.splitlines()[-1])
+            git(["commit", "--allow-empty", "-qm", "change revision"], target)
+            denied = self.call(host, command)
+            self.assertEqual(denied.get("permissionDecision"), "deny")
+            self.assertIn("does not match the approved action", denied["permissionDecisionReason"])
+
     def test_preview_binds_the_launch_directory_even_when_the_target_does_not_move(self):
         self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
         cases = (("Bash", {"command": f'cd "{self.main_root}" && glab mr update 7 --description reviewed'}),
@@ -597,6 +623,27 @@ class TestCorp(CorpCase):
             self.assertNotIn("Stage the reviewed", result.get("permissionDecisionReason", ""))
         self.challenge("claude", "curl http://localhost.example.com")
         self.challenge("claude", "curl -d test http://localhost:8000/")
+
+    def test_long_checkpoint_keeps_the_recovery_path_and_worktree_identity(self):
+        outer = self.outer / ("component-" * 8) / ("workstream-" * 8)
+        outer.mkdir(parents=True)
+        (outer / "AGENTS.md").write_text("private instruction", encoding="utf-8")
+        self.repo = make_repo(outer)
+        self.cli("vbw", "profile", "corp", "--workspace", str(outer))
+        tree = self.tmp / "feature"
+        git(["worktree", "add", "-qb", "feature", str(tree)], self.repo)
+        self.repo = tree
+        self.event("codex", "session-start", "SessionStart", source="startup")
+        for n in range(4):
+            self.approve("codex", f"Review {n} " + "check both inputs and the public result " * 9)
+        for n in range(15):
+            (tree / (f"example_{n}_" + "long_path_" * 8 + ".txt")).write_text("test", encoding="utf-8")
+        self.event("codex", "checkpoint", "PreCompact", trigger="auto")
+        text = self.event("codex", "session-start", "SessionStart", source="compact")["additionalContext"]
+        self.assertIn("Review 3", text)
+        self.assertIn(f"the whole checkpoint is in {store.checkpoint_dir(self.ctx())}/]", text)
+        self.assertIn("repo feature | branch feature | baseline " + git(["rev-parse", "HEAD"], tree)[:12], text)
+        self.assertLessEqual(len(text), hookio.MAX_ADDITIONAL_CONTEXT_CHARS)
 
     def test_rules_follow_restarts_and_worktrees_but_stay_out_of_web_briefs(self):
         self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
