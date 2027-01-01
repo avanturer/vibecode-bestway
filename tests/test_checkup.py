@@ -1,7 +1,7 @@
 """The end-to-end checkup judges a session's log the way a release needs it judged.
 
-`tools/checkup.py` runs live sessions on throwaway repositories and is run once a release, by
-hand, with the founder's login: nobody checks its arithmetic there. A judge that took a crashed
+`tools/checkup.py` runs live sessions on throwaway repositories only on request, with the
+founder's login. Nobody checks its arithmetic there. A judge that took a crashed
 gate for a refusal, a permission prompt for the plugin's guard, or a routine worktree redirect
 for a wrong refusal would pass a broken release or fail a good one on noise. These feed it
 recorded stream-json snippets (`tests/fixtures/checkup/`) and hold its verdicts, and hold the
@@ -542,6 +542,20 @@ class TestTheScenarios(unittest.TestCase):
             for each in data.SCENARIOS:
                 place = checkup.build(checkup.prepared(each), data.TEMPLATES, Path(raw), Path(raw))
                 self.assertEqual(config.FULL, config.profile(resolve(place.repo)), each["name"])
+
+
+@unittest.skipIf(os.name == "nt", "the release Makefile runs on Unix")
+class TestCheckupTargets(unittest.TestCase):
+    def test_only_the_explicit_live_target_starts_claude_after_the_state_guard(self):
+        for target in ("checkup", "checkup-live"):
+            with self.subTest(target=target):
+                recipe = subprocess.check_output(["make", "-n", target], cwd=REPO_ROOT, text=True)
+                self.assertIn("TestPluginState.test_twelve_state_inputs_are_denied_by_the_state_guard", recipe)
+                if target == "checkup":
+                    self.assertNotIn("tools/checkup.py", recipe)
+                    self.assertIn("SKIPPED", recipe)
+                else:
+                    self.assertLess(recipe.index("TestPluginState"), recipe.index("tools/checkup.py"))
 
 
 class TestASessionStartsClean(unittest.TestCase):

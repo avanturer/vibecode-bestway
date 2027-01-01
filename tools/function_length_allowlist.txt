@@ -1,7 +1,7 @@
 # Functions of plugin/lib and plugin/bin over tools/check_slop.py's FUNCTION_LENGTH_CAP (the measured p99), at their
 # length on the day the cap arrived. This list only shrinks: a listed function may not grow, one that shrinks has its
 # number lowered, one at or under the cap has its line deleted. Never add a line or raise a number.
-plugin/bin/checkpoint::main 81
+plugin/bin/checkpoint::main 75
 plugin/bin/vbw-attempt::main 61
 plugin/bin/vbw-ci::main 123
 plugin/bin/vbw-doctor::check_a_pull_request_is_merged_or_reported 82
@@ -18,7 +18,7 @@ plugin/bin/vbw::cmd_status 210
 plugin/bin/vbw::main 102
 plugin/bin/pr-opened::main 82
 plugin/bin/pre-tool::_tar_create_writes 60
-plugin/bin/prompt-capture::main 124
+plugin/bin/prompt-capture::main 123
 plugin/bin/session-start::main 138
 plugin/bin/setup::main 69
 plugin/bin/worktree-create::main 66

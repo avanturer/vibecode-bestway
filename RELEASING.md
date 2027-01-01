@@ -98,7 +98,13 @@ never reached, the other asserted tolerance that a lower layer was already provi
    on their machine: `python3 tools/drill.py <clone>` starts a session twice in a copy of the
    clone and its state, and asks the new refusals of every shell line its sessions ran. The
    clone is read and never written.
-4. **`make checkup` green, on the founder's machine** (decision 0130). Live headless sessions of this
+4. **`make checkup` must pass** on the founder's machine. It runs the twelve
+   local state inputs against the real hook. Report the live Claude Code
+   sessions as skipped. They are paused until the owner explicitly requests
+   them, even if Claude Code is installed. There is no automatic restart date.
+
+   **Only on that request**, run `make checkup-live` (decision 0212).
+   Live headless sessions of this
    tree's plugin, two at a time, on throwaway repositories with a stub `gh` and a bare `origin`: a feature
    and its pull request, a bug fixed test first and merged on `+merge`, secrets, a migration that waits
    for `+migration`, two sessions on one file, long shell work, plugin state and a path with
@@ -113,8 +119,8 @@ never reached, the other asserted tolerance that a lower layer was already provi
    that scenario's `allowed_refusals`, with why). Every matching attempt must receive the
    expected refusal. A refused retry cannot clear an earlier failure. A missing probe,
    unpaired tool request or result, or interrupted session leaves a gap.
-   Both FAIL and UNVERIFIED block release. A task the founder's sessions met that no scenario
-   covers goes into `tools/checkup_scenarios.py`. `make checkup ARGS="--only NAME"` reruns one.
+   When live checks are requested, both FAIL and UNVERIFIED block release. A task the founder's sessions met that no scenario
+   covers goes into `tools/checkup_scenarios.py`. `make checkup-live ARGS="--only NAME"` reruns one.
    Each session it starts is removed once its steps end (card 0218): one kept is a chat in the
    founder's VS Code Sessions list for good. A live check run by hand leaves none either: headless,
    it takes `--no-session-persistence`, or `--session-id` and its transcript removed after where it

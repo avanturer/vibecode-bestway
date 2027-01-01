@@ -31,6 +31,9 @@ sessions in parallel, and reads almost none of the resulting code.
   added for one host that changes the other, and no third harness is planned (decision 0206).
 
 ## Non-negotiable, on every change
+- **Simplify first.** Try removing a step or reusing an existing check before adding
+  a command, setting, prompt or service. Keep the common case short. Require a
+  concrete failure or measurable benefit for extra work on every call.
 - **Never build beside the plugin what the plugin already has.** Task list, status,
   decisions log, notes — where a mechanism exists, it is the only one. See decision 0005.
 - **Every change ships its repair.** The founder upgrades on top of what was working, so a

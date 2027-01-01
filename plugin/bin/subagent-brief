@@ -29,7 +29,7 @@ from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from vibecode_bestway import corp, hookio, mergecheck, workspace  # noqa: E402
+from vibecode_bestway import corp, hookio, mergecheck, search, workspace  # noqa: E402
 from vibecode_bestway.gitctx import resolve  # noqa: E402
 
 # Deliberately small. This is re-paid on every spawn, and at several parallel sessions it is the
@@ -272,7 +272,7 @@ def main() -> None:
         at_its_end(event)
     if event.agent_type == "web-researcher" and workspace.corporate(event.cwd or os.getcwd()):
         # Only the lead's public question. Even a card title or a local path can be private.
-        hookio.emit_context("SubagentStart", "", lead=_lead(event))
+        hookio.emit_context("SubagentStart", "", lead=search.CORP + _lead(event))
     # DELEGATION needs no repository, so it is said in a folder that is none (card 0136): there all
     # 25 agents of one chat started told nothing, and one of them started nine agents of its own.
     try:

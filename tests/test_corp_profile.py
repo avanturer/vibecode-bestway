@@ -101,6 +101,7 @@ class TestCorp(CorpCase):
             denied = self.call(host, command)
             self.assertEqual(denied.get("permissionDecision"), "deny")
             self.assertIn("does not match the approved action", denied["permissionDecisionReason"])
+            self.approve(host, "cancel changed request")
 
     def test_preview_binds_the_launch_directory_even_when_the_target_does_not_move(self):
         self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
@@ -123,17 +124,21 @@ class TestCorp(CorpCase):
             reason = denied["permissionDecisionReason"]
             self.assertIn("does not match the approved action", reason)
             self.assertNotIn(code, reason)
+            self.assertIn("another action", self.preview(host, tool, dict(payload, extra="other")))
+            self.approve(host, "cancel changed request")
             self.repo = self.outer
             fresh = self.preview(host, tool, payload).splitlines()[-1]
             self.approve(host, fresh)
             self.assertNotEqual(invoke().get("permissionDecision"), "deny")
             self.assertEqual(invoke().get("permissionDecision"), "deny")
+            self.assertRegex(self.preview(host, tool, payload), r"\+publish [0-9a-f]{12}$")
             self.approve(host, self.preview(host, tool, payload).splitlines()[-1])
             if tool == "Bash":
                 git(["commit", "--allow-empty", "-qm", "change revision"], self.main_root)
             else:
                 payload = dict(payload, description="edited")
             self.assertIn("does not match the approved action", invoke()["permissionDecisionReason"])
+            self.approve(host, "cancel changed request")
 
     def test_corp_status_separates_sync_from_an_observed_hook(self):
         self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
@@ -293,6 +298,20 @@ class TestCorp(CorpCase):
                              "curl -X POST -d hello https://example.webhook.office.com/webhookb2/example"):
                     self.assertIn("read-only", self.call(host, line)["permissionDecisionReason"])
 
+    def test_team_directory_reads_do_not_turn_into_messenger_writes(self):
+        for host in ("codex", "claude"):
+            for resource, suffix in product(("members", "assets"), ("", "_count")):
+                tool = f"mcp__catalog__teams_{resource}_list_all{suffix}"
+                with self.subTest(host=host, tool=tool):
+                    self.assertNotEqual(self.call(host, "inspect", tool).get("permissionDecision"), "deny")
+            for tool in ("mcp__catalog__teams_members_list_all_and_post", "mcp__catalog__teams_send_message",
+                         "mcp__slack__teams_members_list_all", "mcp__teams__teams_assets_list_all",
+                         "mcp__codex_apps__send_message__teams_members_list_all",
+                         "mcp__catalog__send_message__teams_members_list_all",
+                         "mcp__codex_apps__teams_members_list_all", "teams_assets_list_all"):
+                with self.subTest(host=host, tool=tool):
+                    self.assertIn("read-only", self.call(host, "test", tool).get("permissionDecisionReason", ""))
+
     def test_chat_operations_are_judged_by_service_across_host_spellings(self):
         for host, prefix in product(("codex", "claude"), ("", "mcp__codex_apps__")):
             for name in ("chat_send_message", "chat_postMessage", "slack_get_file_upload_url",
@@ -437,6 +456,7 @@ class TestCorp(CorpCase):
                 self.assertEqual(before, git(["rev-parse", "HEAD"], self.repo))
                 self.assertNotEqual(self.call(host, command).get("permissionDecision"), "deny")
                 self.assertNotEqual(code, self.challenge(host, command, word=word[1:]))
+                self.approve(host, "cancel before next case")
 
     def test_retry_keeps_one_pending_code_without_extending_or_reusing_it(self):
         for host in ("codex", "claude"):
@@ -509,6 +529,7 @@ class TestCorp(CorpCase):
         for clause in ("whole corrected package and bounds", "first page", "wrapper exit status",
                        "idle timeout", "allocation deadline", "stop new submissions and retries",
                        "verified native cancellation", "last complete stage",
+                       "runtime identity", "log access by job ID", "Report a terminal failure promptly",
                        "survives both disconnect and resource release", "who will stop it"):
             with self.subTest(clause=clause):
                 self.assertIn(clause, guide)
@@ -542,6 +563,7 @@ class TestCorp(CorpCase):
     def test_team_review_criteria_in_the_bundled_guide(self):
         guide = (BIN.parent / "corp" / "delivery.md").read_text(encoding="utf-8")
         policy = " ".join(guide.split())
+        self.assertIn("A check interval never limits consent", policy)
         self.assertIn("defeats the goal", policy)
         self.assertIn("Block concrete avoidable complexity or obscured behaviour", policy)
         self.assertIn("Require clean independent review", policy)
@@ -678,6 +700,8 @@ class TestCorp(CorpCase):
                 policy = " ".join(text.split())
                 self.assertNotIn("Handle private work yourself", policy)
                 self.assertIn("Prefer approved structured reads over the browser when sufficient", policy)
+                self.assertIn("Verify the operation in the target session", policy)
+                self.assertIn("one owner per shared window", policy)
                 self.assertIn("Only the lead manages JupyterHub sessions", policy)
                 self.assertIn("For unfinished reads note version, position and gaps", policy)
                 self.assertIn("verify before retrying", policy)

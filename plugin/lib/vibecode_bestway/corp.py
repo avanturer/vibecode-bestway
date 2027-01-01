@@ -2,10 +2,17 @@
 
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, search
+
+
+def without_codes(text: str) -> str:
+    """An old checkpoint or a pasted preview can contain a still-live code."""
+    text = re.sub(r"\+(?:publish|commit)\s+[0-9a-f]{12}\b", "[approval omitted]", text)
+    return re.sub(r"(?m)^[ \t]*(?:-[ \t]+)?\+(?:publish|commit)[ \t]*\r?$", "[approval omitted]", text)
 
 
 def _revision(body: str) -> str:
@@ -77,43 +84,51 @@ Protect data, accuracy and authority even in private trials. Keep secrets, priva
 sensitive data and scratch files out of Git and public queries.
 Corporate messengers are strictly read-only, even with +publish. No writes, drafts, reactions,
 marks, scheduling or uploads via any client or delegate. Draft only here.
-Use approved access to current docs, code, tickets and chats. Verify owners, dates and
-superseding decisions before asking. Report gaps. Draft only unanswered questions or
-minimal access requests with resource, reason and duration.
-"""
+Check current docs, code, tickets and chats within scope. Reuse verified reads for the same
+source, revision and scope. Refresh live facts. Check owners, dates and later decisions
+before asking. Report gaps. Draft only open questions or requests with resource, reason and duration.
+Use approved native tools first for supported work.
+Prefer approved structured reads over the browser when sufficient. Verify the operation in the target session
+and account. Batch by ID. Use UI for gaps or explicit requests. Keep one owner per shared window.
+Check target and focus before input. Stop on drift. Never change clients to evade denial.
+""" + search.CORP
 
 LEAD = f"Corp SessionStart {__version__}\n" + WORK + """In each clone read `vbw project` on entry, resume, compaction and project switch.
-Off PATH use Python with adjacent bin/vbw. Outside Git use the designated workspace source.
-Recover open promises from current sources. Keep one short map per project with dated task references,
-decisions, promises, evidence, gaps and next step. On changes send UTF-8 to
-`vbw project --replace REVISION`. Read back. Reread and reconcile conflicts.
-Exclude logs, messages, personal details, secrets and approvals. Respect retention.
-For read-only tasks or without permitted storage keep context only.
-After updates verify installation, profile, live hooks and loaded instructions separately.
-Prefer approved structured reads over the browser when sufficient.
+Off PATH run bin/vbw with Python. Outside Git use the workspace source.
+Verify open promises. Keep one short project map of dated task refs, decisions, promises,
+evidence, gaps and next step. Update via UTF-8 `vbw project --replace REVISION`.
+Read back, reconcile conflicts. No logs, messages, personal data, secrets or approvals.
+Respect retention. Stay in context for read-only work or if storage is forbidden.
+After updates verify install, profile, live hooks and loaded rules separately.
 Get fresh independent-reviewer preflight once per exact package and bounds before remote runs.
-Only the lead manages JupyterHub sessions. Use the normal browser for verified private work
-within quota. No routine approval even for a new personal server. Keep connector gates.
-Reuse sessions, batch trials, verify before retrying. Optimise time to verified results
-within real limits. Always release and verify your own allocations.
+Only the lead manages JupyterHub sessions. Use UI where required.
+Run private trials and personal servers within verified scope and quota without routine approval.
+Keep connector gates. Reuse sessions, batch trials, verify before retrying.
+Forecasts never set limits. Verify stop access. Check progress. Back off on unchanged state.
+Always release and verify your own allocations.
 Ask once per unchanged blocker. Say what lets work resume. Repeat only on changed action,
 risk, agreed reminder or request. Warn of a new budget risk. Continue independent work unless paused.
-For long runs note goal, evidence, review ID, gap, job IDs by type, version, result location,
-resources, cleanup owner and method, last complete stage and next useful check privately.
+Do not ask for a receipt you can read. Check history before retrying.
+Privately track long runs by goal, evidence, review ID, gap, job IDs by type, version,
+result path, resources, cleanup owner and method, last complete stage and next useful check.
 For unfinished reads note version, position and gaps. On resume, compaction or target change
-recheck scope, rules, live jobs and cleanup. Never infer consent from records or another chat.
-Check completeness per delivery.md in candidate review. For substantial autonomous work with
-external promises or material team decisions get one independent evidence review if uncovered, even without code.
+recheck scope, rules, live jobs and cleanup. Never claim a new reply from restored text.
+Check this action's original user turn here. No consent from notes or other chats.
+Check completeness per delivery.md. For substantial autonomous work with external
+promises or material team decisions get one independent evidence review if uncovered, even without code.
 Honour solo requests. Before showing team code check the full change against the official base,
 run team checks and get clean independent corp pending candidate review. Include proposed card,
 commit message and MR text. Resolve findings. Review later changes before owner review.
-Only the lead may commit or deliver. No automatic history rewrites. Prepare codes per delivery.md.
+Only the lead commits or delivers. No automatic history rewrites. Follow delivery.md.
+Commit privately without asking only for the lead's own staged changes in an isolated task tree
+when verified by the active hook via --preview. Otherwise require +commit. Check effects first.
 Preview exact action, target, content, revision, checks, risks and downstream effects once.
-Require separate +commit per commit or +publish per visible action including push, PR/MR,
-review, access request, shared job and deployment. Use the exact standalone code reply.
-For uncovered tools require the same explicit word after preview. Reconfirm changes.
+If the owner performs the entire write, hand off and verify by reading. No duplicate reply unless required.
+Agent writes need +publish per visible action including browser, push, PR/MR, review, access request,
+shared job and deployment. One live code per chat. Exact standalone replies even for uncovered tools.
+Reconfirm changes.
 Never bypass denial. Keep merge, release and owner gates. Before push follow delivery.md
-to select the target, independently review the approved commit and verify its recorded verdict.
+to select the target, independently review the actual commit and verify its recorded verdict.
 """
 
 CODEX = """

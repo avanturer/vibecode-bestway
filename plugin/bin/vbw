@@ -832,7 +832,7 @@ def cmd_profile(ctx, name: str, folder: str | None = None) -> int:
     if folder is not None:
         print(workspace.status(str(ctx.worktree_root)), end="")
     if name == config.CORP:
-        print("corp: reopen chats to refresh instructions. Active hooks require +commit or +publish per action.")
+        print("corp: reopen chats to refresh instructions. Active hooks verify private commits. Otherwise +commit. Use +publish per visible action.")
     if name == config.LITE:
         left = sorted((row for row in pullrequest._records(ctx).values()
                        if row.get("state") == pullrequest.OPEN),
@@ -1192,6 +1192,8 @@ def _spend_parser(sub) -> None:
     spent = sub.add_parser(
         "spend", help="where this repository's sessions spent their tokens, from their transcripts")
     spent.add_argument("--codex", action="store_true", help="read Codex rollouts instead of Claude transcripts")
+    spent.add_argument("--operations", action="store_true",
+                       help="also measure Guardian, tool calls, waits and user contacts in Codex rollouts")
     spent.add_argument("--sessions", type=Path,
                        help="scan only this directory (default: sessions and archived_sessions under CODEX_HOME)")
     period = spent.add_mutually_exclusive_group()
@@ -1212,7 +1214,8 @@ def _codex_spend(args, parser) -> int:
         parser.error("--thread requires a thread ID")
     try:
         roots = None if args.thread or args.everywhere else gitctx.worktree_paths(resolve_for_cli())
-        print(codexspend.report(args.sessions, roots, args.thread, args.days, args.between))
+        print(codexspend.report(args.sessions, roots, args.thread, args.days, args.between,
+                                operations=args.operations))
     except (ValueError, GitError) as error:
         parser.error(str(error))
     return 0
@@ -1346,8 +1349,8 @@ def main() -> int:
     if args.command == "spend":
         if args.codex:
             return _codex_spend(args, parser)
-        if args.sessions or args.thread is not None or args.between:
-            parser.error("--sessions, --thread and --between require --codex")
+        if args.sessions or args.thread is not None or args.between or args.operations:
+            parser.error("--sessions, --thread, --between and --operations require --codex")
     on_this_machine = _on_this_machine(args)
     return on_this_machine if on_this_machine is not None else _in_the_repository(args, resolve_for_cli())
 

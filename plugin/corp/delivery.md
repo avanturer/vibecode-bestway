@@ -26,7 +26,10 @@ Read project rules and the closest accepted code, tests, commits and merged
 reviews of similar scope. Trace feedback to the revision and what actually merged.
 Follow repeated practice. A draft question or personal preference alone sets no
 team rule. Flag missing examples and conflicts. Explicit instructions take priority.
-Reuse findings while their sources remain current.
+Reuse findings while their sources remain current. Before proposing a commit,
+check if supported configuration already reaches the running code. Explain why
+a new build is necessary when it is. Group one coherent change per commit
+unless project practice requires a split. Resolve open questions before preview.
 
 Before changing meaning, unit, metric or interface, or building a second path,
 compare the original request with later tickets and your assumptions. Trace the
@@ -173,8 +176,16 @@ remain. Do available checks yourself. Preserve personal review and approval.
   published history.
   Match comparable commits in structure, verbs, type, case, punctuation and detail.
   Use one concrete subject and a real task key if known. Add a body only for a
-  missing reason, constraint or consequence. Verify staged paths, index and message
-  before requesting +commit.
+  missing reason, constraint or consequence. Verify staged paths, index and message.
+- For private work the lead may run a plain `git commit -m "subject"` without
+  asking when the active hook verifies an isolated task branch, a clean start
+  and current file leases for the lead alone. Check the actual team target,
+  staged content and local effects yourself. Run the preview below before each
+  private commit. It binds the exact command, HEAD and index for one attempt.
+  On mismatch inspect the full staged diff again. Never commit on a team base or
+  include someone else's work. Check HEAD and the resulting diff afterwards.
+  Other permitted commits require +commit. Respect stricter rules. Never remove
+  a hook or change signing to qualify. A local commit grants no publication.
 - Before push, verify the team's actual target (and live MR
   if open), fetch it and run `vbw diff-id --base BRANCH` in the committed checkout.
   Pass that tree, base SHA, HEAD and patch ID to a fresh independent Git reviewer.
@@ -191,9 +202,10 @@ remain. Do available checks yourself. Preserve personal review and approval.
   differences with separate approval. Read back the actual revision, target and
   requested text. Green CI cannot confirm an edit. If blocked, hand off the draft
   and report what remains.
-- Trace effective CI rules, includes, triggers, manual jobs, allowed failures,
-  execution identity, storage limits, artifact lifetime and final destinations
-  before any action, including push.
+- Verify the supported command and its CI effects before asking for approval.
+  Trace effective CI rules, includes, triggers, manual jobs, allowed failures, execution identity,
+  storage limits, artifact lifetime and destinations. Check which build matches
+  the reviewed revision. A mutable name alone cannot establish that match.
   A dev label can still write production. Check required jobs and artifacts directly.
   For a release, activation or production effect prepare verification and rollback.
   Stop before any trigger reserved for the owner, including indirect production changes.
@@ -210,13 +222,36 @@ remain. Do available checks yourself. Preserve personal review and approval.
   If new evidence changes an earlier decision, locate affected claims, tickets
   and commitments. Prepare a short correction for the owner with version, cause,
   magnitude and revised conclusion. Distinguish drafted, sent and agreed.
-- Preview each permitted visible action including automated effects. Require separate +publish
-  even for browser actions. Check actual remote state before retrying an uncertain
-  action. Never reuse consumed approval. If hooks are unavailable, disclose the gap.
-  Leave a draft when required authority cannot be verified.
+- Find the first visible effect, including a shared autosave, attachment, CI trigger
+  or notification. Stop before it if the task only covers a private draft. Check
+  the saved revision, separate form settings and destination after a write.
+- If the owner alone performs the write, show the exact preview, consequences,
+  where to act and how you will verify it. Hand over control. No duplicate reply
+  for the owner's click unless policy requires one. Use the prescribed form.
+  Never invent a tool call to obtain a code. If the required form is unknown,
+  leave a private draft. On return or receipt, check the exact attempt in history
+  before directing another click or asking for a link. If uncertain, reconcile first.
+- Each agent write visible to others requires a separate +publish after preview,
+  even in the browser. Shared registration and launch are distinct actions.
+  Check actual remote state before retrying an uncertain action. Never reuse
+  consumed approval. If hooks are unavailable, disclose the gap. Leave a draft
+  when required authority cannot be verified.
 
 ### Preparing a one-use code
 
+Resolve open questions and prepare the session, inputs and destination before
+requesting approval. If the owner reserves submission, stop at the verified draft.
+Use actual deadlines from the owner, policy, service or resource limits.
+A check interval never limits consent. Keep mandatory expiry and scope checks.
+Prepare independent work in parallel, with only one live code per chat. Avoid
+side questions while a reply is pending or unused. Another preview must not
+displace it. Never spend a grant to clear it. Check the original operation first.
+After confirmed acceptance, independent work may proceed within the remaining
+limits. Dependent actions wait for the required result. On resume, check the last
+question and response in this chat before asking again. Explain material changes.
+Verify the original user turn after the matching preview. A summary, question,
+tool result, launch approval or older reply cannot approve a different action.
+Never announce receipt on that basis. Check live effects before requesting a stop.
 Prepare a code only when ready to act. After an interruption check actual effects,
 including HEAD and index for commits, and approval state before proceeding. Never
 repeat a completed action. Recheck changed inputs before a new preview.
@@ -239,6 +274,8 @@ Another user turn cancels the code. Codes expire ten minutes after issue.
 If approval fails, explain only verified facts. A fingerprint mismatch cannot
 identify the field. Recheck the context and preview again if still needed.
 Never retry an action to test approval. A missing code grants nothing.
+A private commit preview explicitly says no code is needed. The real hook
+checks again. A generic message about no code is insufficient.
 
 For revision-dependent writes, immediately before use compare live state from
 an authorised source with the approved preview. For an MR check project, source

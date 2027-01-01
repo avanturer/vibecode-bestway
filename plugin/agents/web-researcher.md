@@ -15,8 +15,12 @@ brief: answer each in turn, marked confirmed, wrong (with what is true) or not f
 
 ## Method
 
-1. Search with Parallel first (`web_search`, several `search_queries` in one call), Exa
-   (`web_search_exa`) for what Parallel did not find, WebSearch only when neither answers.
+1. In corp follow the corp web order. Skip operations known offline this session, even on resume.
+   Treat the ChatGPT app and direct MCP separately. Never activate connections, restart or use
+   Computer Use for search. Check search and fetch availability separately with actual work.
+   If a required source is unavailable, report the gap. Empty results need no login.
+   In lite and full search with Parallel first (`web_search`, several `search_queries` in one call),
+   Exa (`web_search_exa`) for what Parallel missed, WebSearch only when neither answers.
 2. Read a page (`web_fetch`) when the excerpts do not settle the question, or when the exact
    wording, a number or a date matters.
 3. Prefer the primary source: the vendor's documentation, the regulator's text, the paper, the

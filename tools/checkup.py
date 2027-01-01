@@ -17,7 +17,7 @@ a hook problem, the plugin may record no defect and file no issue, and what the 
 leave must be there.
 
 It needs the founder's Claude login and spends a few dollars, so it is no part of `check-fast`
-or CI: RELEASING.md runs it before a release (decision 0130). At most `--jobs` sessions run at
+or CI. Only `make checkup-live` requests these sessions (decision 0212). At most `--jobs` sessions run at
 once, each under a timeout and a memory limit, in a process group of its own; only those groups,
 whose pids it recorded, are ever killed. The repositories are removed at the end, and each
 session's transcript once its steps end (card 0218); the logs are kept in the directory it names. Exits 1 for failed or unverified scenarios, 2 when it cannot start.

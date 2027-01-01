@@ -1696,7 +1696,7 @@ class TestTheHarnessSendsTheToolsMergeToTheGate(unittest.TestCase):
 
     def test_every_tool_it_already_gated_still_reaches_it(self):
         for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit", "Bash", "EnterWorktree",
-                     "Agent", "Task"):
+                     "Agent", "Task", "WebFetch"):
             with self.subTest(tool=tool):
                 self.assertTrue(harness_matches(self.matcher(), tool))
 
@@ -1706,7 +1706,7 @@ class TestTheHarnessSendsTheToolsMergeToTheGate(unittest.TestCase):
 
     def test_nothing_it_does_not_judge_is_sent_to_it(self):
         """Every call it matches costs a process start, and other reads are not its business."""
-        for tool in ("Read", "Glob", "Grep", "WebFetch", "TaskCreate", "NotebookRead",
+        for tool in ("Read", "Glob", "Grep", "TaskCreate", "NotebookRead",
                      "mcp__github__list_pull_requests", "mcp__github__get_pull_request"):
             with self.subTest(tool=tool):
                 self.assertFalse(harness_matches(self.matcher(), tool))

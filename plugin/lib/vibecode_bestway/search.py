@@ -1,7 +1,7 @@
 """A query leaves the machine: what may go with it, and which tools carry it.
 
 The plugin ships Parallel's and Exa's search servers (`plugin/.mcp.json`) and its hooks module
-routes the harness's own WebSearch through them: Parallel first, Exa for what Parallel misses,
+routes lite and full WebSearch through them: Parallel first, Exa for what Parallel misses,
 WebSearch itself only when neither answers (decision 0049). Whichever tool carries it, a query
 is read by whoever runs the engine, so a credential in it is refused here before it leaves:
 "Ничего своего в запросе" is a rule the founder had to write into a project's own instructions.
@@ -14,8 +14,15 @@ from typing import Any
 
 from . import hookio, redact
 
-# The harness's own search, which this plugin routes. Its page fetch asks the founder per host,
-# and a process start on every one of them is a cost no other read here pays.
+CORP = """Corp web overrides defaults. Public only. No Exa, probes or OAuth. Once per route and question.
+Use ChatGPT Parallel app parallel_web_search / parallel_web_fetch. If unavailable
+or insufficient, use allowed native search or URL read automatically. Respect source
+limits. Stop on denied or unclear access. Report gaps.
+"""
+
+# App operations are separate from the direct MCP servers. Never infer approval from a name.
+_APP_WEB = re.compile(r"mcp__codex_apps__parallel_web_(search|fetch|decisions|research)")
+_EXA = re.compile(r"(?i)(?:^|[_./-])exa(?:$|[_./-])")
 _HARNESS = frozenset({"WebSearch"})
 
 # An MCP server's search and page tools, by the names Parallel and Exa give them: the plugin's
@@ -30,7 +37,17 @@ _VOUCHED_SERVER = re.compile(r"(?i)(?:^|[_-])(?:parallel|exa)(?:$|[_-])")
 
 def judged(tool: str) -> bool:
     """Whether a call to `tool` sends a query or a page address out of the machine."""
-    return tool in _HARNESS or _MCP_TOOL.match(tool) is not None
+    return tool in _HARNESS or _MCP_TOOL.match(tool) is not None or _APP_WEB.fullmatch(tool) is not None
+
+
+def is_exa(tool: str) -> bool:
+    """Include app and server authentication and discovery as well as searches."""
+    return tool.startswith("mcp__") and _EXA.search(tool) is not None
+
+
+def web_tool(tool: str) -> bool:
+    """The calls whose handling depends on the active profile."""
+    return tool == "WebFetch" or judged(tool) or is_exa(tool)
 
 
 def vouched(tool: str) -> bool:

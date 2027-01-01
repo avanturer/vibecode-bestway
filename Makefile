@@ -1,4 +1,4 @@
-.PHONY: check check-gates test-part test-part-run check-fast check-fast-steps replay replay-run test-run test-serial-run test-release-python-run replay-if-gates refusals checkup test test-serial test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode codex-agents clean help
+.PHONY: check check-gates test-part test-part-run check-fast check-fast-steps replay replay-run test-run test-serial-run test-release-python-run replay-if-gates refusals checkup checkup-state checkup-live test test-serial test-release-python test-mod needs-pytest doctor lint budget docs knowledge slop ratchet shipped manifests payloads payloads-code-mode codex-agents clean help
 
 PY := python3
 
@@ -14,7 +14,8 @@ help:
 	@echo "make check-fast - every cheap check plus the sharded suite (~3 min, more when a gate parser changed and the replay runs; not the gate)"
 	@echo "make replay     - this tree's gates vs the trunk's over the machine's real calls"
 	@echo "make refusals   - each gate's refusals in two weeks of real sessions, and how many look wrong"
-	@echo "make checkup    - live sessions of this tree on throwaway repos, before a release (a login, a few dollars)"
+	@echo "make checkup    - local state guard checks, no Claude login"
+	@echo "make checkup-live - explicitly run the state checks and paid Claude Code sessions"
 	@echo "make doctor  - prove each gate fires by attempting a known-bad action"
 	@echo "make lint    - syntax check and the stdlib-only constraint"
 	@echo "make docs    - the LLM-first documentation gate"
@@ -215,13 +216,14 @@ replay-if-gates:
 		$(PY) tools/replay.py --once --sources $(REPLAY_WHEN); \
 	fi
 
-# The release's end-to-end step (decision 0130). Run the state inputs on stdin before
-# starting the live sessions. Only the hook sees those inputs. The headless sessions run on
-# throwaway repositories, two at a time, each judged on its stream-json log against the scenarios
-# in tools/checkup_scenarios.py. It needs the founder's Claude login and spends a few dollars, so
-# it is in neither check-fast nor CI. ARGS="--only NAME" runs one scenario.
-checkup:
+# Live Claude sessions are paused until the owner requests them.
+checkup: checkup-state
+	@echo "SKIPPED live Claude Code sessions (opt-in via make checkup-live)"
+
+checkup-state:
 	@$(PY) -B tests/test_checkup.py -v TestPluginState.test_twelve_state_inputs_are_denied_by_the_state_guard
+
+checkup-live: checkup-state
 	@$(PY) tools/checkup.py $(ARGS)
 
 doctor:

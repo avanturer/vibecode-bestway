@@ -138,6 +138,7 @@ class SessionRecord:
     host: str = hookio.CLAUDE
     ended_at: float = 0.0
     rollout: str = ""
+    private_commit: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -1476,6 +1477,31 @@ def _release_many(ctx: GitContext, session_ids: set[str]) -> int:
             removed += 1
         box[0] = table
     return removed
+
+
+def private_commit_matches(ctx: GitContext, session_id: str, action: str, previewing: bool) -> bool:
+    """Bind the lead's local preview once without occupying the publication slot."""
+    matched = False
+
+    def change(rec: SessionRecord) -> None:
+        nonlocal matched
+        matched = rec.private_commit == action or (previewing and not rec.private_commit)
+        rec.private_commit = action if previewing and matched else ""
+
+    _rewrite(ctx, session_id, change, beat=False)
+    return matched
+
+
+def owns_paths(ctx: GitContext, session_id: str, paths: list[str]) -> bool:
+    """Every path has a current lease for this lead in this checkout."""
+    table = _lease_table(store.read_json(_leases_path(ctx), default={}))
+    now = time.time()
+    for path in paths:
+        holder = table.get(lease_key(ctx, path), {})
+        if (holder.get("session_id") != session_id or holder.get("agent_id")
+                or holder.get("expires_at", 0) <= now):
+            return False
+    return bool(paths)
 
 
 def leases_held_by(ctx: GitContext, session_id: str, tree: Path | None = None) -> list[str]:

@@ -94,7 +94,7 @@ class TestThePackageAndTheManifests(unittest.TestCase):
 
         self.assertEqual(NEW, vibecode_bestway.PLUGIN)
         self.assertEqual(NEW, vibecode_bestway.MARKETPLACE)
-        self.assertEqual(4, int(vibecode_bestway.__version__.split(".")[0]), vibecode_bestway.__version__)
+        self.assertEqual(6, int(vibecode_bestway.__version__.split(".")[0]), vibecode_bestway.__version__)
         self.assertFalse((REPO_ROOT / "plugin" / "lib" / "claude_bestpractice").exists())
 
     def test_the_marketplace_lists_the_plugin_anew_and_maps_both_old_names_to_it(self):

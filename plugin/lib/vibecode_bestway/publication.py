@@ -1,4 +1,4 @@
-"""One user confirmation per visible workspace action or corporate commit."""
+"""Confirm visible workspace actions and non-routine corporate history changes."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import copy
 import getopt
 import hashlib
 import json
+import os
 import re
 import secrets
 import time
@@ -38,6 +39,22 @@ def _fresh(record) -> bool:
             and 0 <= time.time() - record["at"] < _TTL)
 
 
+def reminder(event: hookio.HookEvent) -> str:
+    """A restart hint only. The gate checks the live binding under lock before use."""
+    if not event.harness_id or event.agent_id:
+        return ""
+    record = store.read_json(_path(event))
+    if not _fresh(record):
+        if event.raw.get("source") in ("resume", "compact"):
+            return "No live coded approval verified. Check prior effects before asking.\n"
+        return ""
+    if record.get("approved") is True:
+        return "Recheck the original action and live outcome before use. This hint grants nothing.\n"
+    if record.get("code"):
+        return "Awaiting a reply in this chat. Recover the exact preview before asking again.\n"
+    return ""
+
+
 def capture(event: hookio.HookEvent) -> None:
     """Only a standalone user reply can arm the pending action. Another turn cancels it."""
     if event.agent_id or not event.harness_id:
@@ -57,22 +74,46 @@ def capture(event: hookio.HookEvent) -> None:
             hostos.unlink(path)
 
 
+def _reuse(path: Path, record: dict[str, object], event: hookio.HookEvent, corporate: bool) -> str | None:
+    if record.get("approved") is True:
+        if event.event_name == "ApprovalPreview":
+            hookio.deny_tool("This exact action is already approved. Preview spent no approval.")
+        hostos.unlink(path)
+        return ""
+    code = record.get("code")
+    if corporate and isinstance(code, str) and code:
+        if event.event_name == "ApprovalPreview" and not record.get("preview"):
+            store.write_json(path, {**record, "preview": True})
+        return code
+    return None
+
+
+def _other_request(record: dict[str, object], preview: bool) -> None:
+    # A speculative preview must not cancel an unused answer. A real attempt
+    # with a different fingerprint still invalidates it and needs a new review.
+    if preview or (record.get("preview") and record.get("code")):
+        hookio.deny_tool("This chat has a live preview for another action. No new code issued. "
+                         "Check the original request and outcome. Never execute it to free the slot.")
+
+
 def _claim(event: hookio.HookEvent, action: str, word: str, *, corporate: bool) -> tuple[str, bool]:
     """Return the challenge and whether it replaced a live grant for a different action."""
     path = _path(event)
     with store.file_lock(path.with_suffix(".lock")):
         record = store.read_json(path)
         fresh = _fresh(record)
+        preview = corporate and event.event_name == "ApprovalPreview"
         if fresh and record.get("action") == action:
-            if record.get("approved") is True:
-                if event.event_name == "ApprovalPreview":
-                    hookio.deny_tool("This exact action is already approved. Preview spent no approval.")
-                hostos.unlink(path)
-                return "", False
-            if corporate and record.get("code"):
-                return record["code"], False
+            reply = _reuse(path, record, event, corporate)
+            if reply is not None:
+                return reply, False
+        elif corporate and fresh:
+            _other_request(record, preview)
         code = secrets.token_hex(6)
-        store.write_json(path, {"at": int(time.time()), "word": word, "code": code, "action": action})
+        issued = {"at": int(time.time()), "word": word, "code": code, "action": action}
+        if preview:
+            issued["preview"] = True
+        store.write_json(path, issued)
         return code, fresh and record.get("approved") is True
 
 
@@ -287,7 +328,9 @@ def _visible(argv: list[str]) -> bool:
 def _needs_guard(argv: list[str], bases: set[Path], promotes) -> bool:
     if _visible(argv) or _history(argv) or promotes(argv):
         return True
-    return _chat_command(argv) and any(workspace.corporate(str(p)) for p in bases)
+    # HTTPie ships both http and https. Keep the extra alias scoped to corp.
+    return (shellcmd.program_name(argv[0]) == "https" or _chat_command(argv)) and any(
+        workspace.corporate(str(p)) for p in bases)
 
 
 def _commands(line: str):
@@ -451,9 +494,14 @@ def _targets(line: str, cwd: Path, promotes, places: set[Path]):
                     yield argv, next(iter(targets))
 
 
-def _action(event: hookio.HookEvent, root: Path, target: Path, word: str) -> str:
+def _action(event: hookio.HookEvent, root: Path, target: Path, word: str, *, corporate: bool) -> str:
+    # A macOS preview uses getcwd(), while the client may use /var or /tmp for the same directory.
+    cwd = event.cwd
+    if corporate and cwd:
+        cwd = str(hostos.system_path(Path(cwd)))
+        target = hostos.system_path(target)
     # Hash Git state too: the same spelling can publish a different branch, commit or remote.
-    parts = [word, str(root), event.cwd, str(target), event.tool_name, event.tool_input]
+    parts = [word, str(root), cwd, str(target), event.tool_name, event.tool_input]
     if word == "+commit":
         parts.append(gitctx._run(["write-tree"], target))
     if hookio.common_dir_of(str(target)):
@@ -463,6 +511,11 @@ def _action(event: hookio.HookEvent, root: Path, target: Path, word: str) -> str
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
+_CORP_WRITE = re.compile(
+    r"(?:pipes_(?:create_pipeline(?:_version)?_from_dsl|trigger_pipeline(?:_version)?)|"
+    r"confluence_(?:add|copy|create|move|reply|update|upload|delete|remove)_.+|"
+    r"jira_(?:link_to_epic|move_issues_to_backlog)|play_job|retry_job|respond_to_event)"
+)
 _ISSUE_WRITE = re.compile(
     r"(?:[a-z0-9]+_)?(?:create|update|edit|delete|assign|move|transition|link|unlink|close|reopen)"
     r"_(?:issues?|tickets?)(?:_status)?", re.I
@@ -475,7 +528,8 @@ def _external(event: hookio.HookEvent, promotes, places: set[Path]) -> list[tupl
         name = event.tool_name.rsplit("__", 1)[-1]
         if "__" in event.tool_name and _PUBLIC.fullmatch(name):
             return [([], cwd)]
-        if "__" in event.tool_name and _ISSUE_WRITE.fullmatch(name) and workspace.corporate(event.cwd):
+        if ("__" in event.tool_name and (_ISSUE_WRITE.fullmatch(name) or _CORP_WRITE.fullmatch(name))
+                and workspace.corporate(event.cwd)):
             return [([], cwd)]
         if _service_write(event.tool_name, _NOTEBOOK, _NOTEBOOK_READ) and workspace.corporate(event.cwd):
             return [([], cwd)]
@@ -714,13 +768,22 @@ def _scopes(places: set[Path]) -> tuple[set[Path], bool, bool]:
 
 _MESSENGER = re.compile(
     r"(?:^|[_./-])(?:slack|(?:microsoft[_-]?|ms[_-]?)?teams|mattermost|discord|telegram|"
-    r"rocket[._-]?chat|google[_-]?chat|zoom[_-]?chat|messenger|chat)(?:$|[_./-])", re.I
+    r"rocket[._-]?chat|google[_-]?chat|zoom[_-]?chat|messenger|chatzone|chat)(?:$|[_./-])", re.I
 )
 _CHAT_READ = re.compile(
     r"(?:search|fetch|read|get|list|find)(?:_?(?:messages?|threads?|channels?|users?|"
     r"teams?|chats?|files?|canvas|reactions|pins|conversations?|(?:channel_)?history|"
     r"(?:thread_)?replies|(?:user_)?profile|info|permalink|(?:channel|chat)_?(?:messages?|members)))?"
-    r"|search_public(?:_and_private)?|conversations_(?:history|replies|list|info)", re.I
+    r"|search_public(?:_and_private)?|conversations_(?:history|replies|list|info)"
+    r"|whoami|get_channel_posts|search_posts", re.I
+)
+
+
+# A catalog may expose teams as resources. Keep bundled and unqualified tools
+# on the messenger rules because only their operation identifies the service.
+_TEAM_DIRECTORY_READ = re.compile(
+    r"teams_(?:(?:members|assets|duty)_list(?:_all)?(?:_count)?|get_(?:members|assets|duty)(?:_count)?"
+    r"|get_team(?:_by_name)?|get_tree|list(?:_count)?|persons_(?:get|list(?:_count)?))"
 )
 
 
@@ -734,6 +797,11 @@ _NOTEBOOK_READ = re.compile(
 def _service_write(tool: str, service: re.Pattern, reads: re.Pattern) -> bool:
     """Treat unknown operations on these services as writes."""
     provider, _, operation = tool.rpartition("__")
+    if (service is _MESSENGER and _TEAM_DIRECTORY_READ.fullmatch(operation)
+            and re.fullmatch(r"mcp__[a-zA-Z0-9.-]+(?:_[a-zA-Z0-9.-]+)*", provider)
+            and provider.lower() != "mcp__codex_apps"
+            and not service.search(provider)):
+        return False
     # Some hosts put the service in the operation, others in the provider.
     operation = operation.removeprefix("mcp_graph_")
     prefix = service.match(operation)
@@ -744,21 +812,60 @@ def _service_write(tool: str, service: re.Pattern, reads: re.Pattern) -> bool:
     return not reads.fullmatch(operation)
 
 
+_CHAT_HOST = re.compile(
+    r"(?:[^/\s@]+@)?(?:[\w.-]+\.)?(?:slack\.com|teams\.microsoft\.com|webhook\.office\.com|discord\.com|"
+    r"chatzone(?:\.[\w.-]+)?|api\.telegram\.org|chat\.googleapis\.com|"
+    r"graph\.microsoft\.com/[^/]+/(?:chats|teams))(?:[/:?#]|$)", re.I
+)
+
+# A bare filename or request field is not enough to identify a messenger.
+# Match explicit URLs and host/path or host:port forms. A client can hide
+# destinations in configuration, so all other publication checks still apply.
+_ENDPOINT = re.compile(r"^(?:--url=|(?:https?:)?//|(?=[\w-]+(?:\.[\w-]+)+(?:/|:\d+(?:/|$))))", re.I)
+_HTTP_VALUE = {
+    "http": re.compile(r"-[dhvbq]*[oa]|--(?:output|raw|session|session-read-only|auth-type|auth)"),
+    "wget": re.compile(r"-[qvcSN]*[OoaP]|--(?:output-document|output-file|append-output|post-data|"
+                       r"post-file|body-data|body-file|header|method|directory-prefix)"),
+    "curl": re.compile(r"-[fsSikILgqv46NG]*[dFToDHAeuXbcwK]|--(?:data(?:-ascii|-binary|-raw|-urlencode)?|json|"
+                       r"form|form-string|upload-file|output|dump-header|header|user-agent|referer|user|request|"
+                       r"cookie|cookie-jar|output-dir|url-query|write-out|config|trace|trace-ascii)"),
+}
+
+
+def _destinations(program: str, args: list[str]):
+    """HTTP clients also accept bare hosts. Keep payloads and local files out of the host check."""
+    option = _HTTP_VALUE.get("http" if program == "https" else program)
+    if not option:
+        for word in args:
+            yield from re.findall(r"https?://(\S+)", word, re.I)
+        return
+    words = iter(args)
+    for word in words:
+        if word == "--":
+            option = None
+        elif option and option.fullmatch(word):
+            next(words, None)
+        elif _ENDPOINT.match(word):
+            yield re.sub(r"^(?:--url=)?(?:(?:https?:)?//)?", "", word, flags=re.I)
+            if program in ("http", "https"):
+                return
+
+
 def _chat_command(argv: list[str]) -> bool:
     if not argv:
         return False
     program = shellcmd.program_name(argv[0])
-    if program in {"slack", "teams", "mattermost", "discord", "telegram", "mmctl"}:
+    if program in {"slack", "teams", "mattermost", "discord", "telegram", "mmctl", "chatzone"}:
         return len(argv) < 2 or not _CHAT_READ.fullmatch(argv[1])
-    if program not in _SEND:
+    if program != "https" and program not in _SEND:
         return False
-    return any(re.search(r"https?://(?:[\w.-]+\.)?(?:slack\.com|teams\.microsoft\.com|webhook\.office\.com|discord\.com|"
-                         r"api\.telegram\.org|chat\.googleapis\.com|graph\.microsoft\.com/[^/]+/(?:chats|teams))"
-                         r"(?:[/:?#]|$)", value, re.I) for value in argv[1:])
+    return any(_CHAT_HOST.match(host) for host in _destinations(program, argv[1:]))
 
 
-def _thread_update(event: hookio.HookEvent) -> bool:
-    """Leave current-thread controls to Codex, including its goal consent rules."""
+def _personal_update(event: hookio.HookEvent) -> bool:
+    """Calendar categories change only the caller's copy. Codex governs its own controls."""
+    if event.tool_name == "mcp__calendar__set_event_categories":
+        return True
     if not hookio.codex():
         return False
     fields = event.tool_input.keys()
@@ -784,10 +891,19 @@ def _has_credit(argv: list[str], fields: dict) -> bool:
     return any(_CREDIT.search(value) for value in values)
 
 
+# Check the original line. Package runners, redirects and extra options change its effects.
+_READ_LINE = re.compile(
+    r"(?:/usr/bin/)?ssh -V|aws s3 ls(?: s3://[A-Za-z0-9][A-Za-z0-9._/-]*)?"
+    r"|gh api (?:--method|-X) GET repos/[\w-]+/[\w-]+(?:\.[\w-]+)*(?:/(?:commits|issues|pulls)(?:/\d+)?)?"
+)
+
+
 def _corp_actions(event: hookio.HookEvent, commands: list) -> list:
     if _service_write(event.tool_name, _MESSENGER, _CHAT_READ) or any(_chat_command(argv) for argv, _ in commands):
         hookio.deny_tool("Corporate messengers are read-only. Keep any draft in this chat.")
-    if _thread_update(event):
+    if _personal_update(event):
+        return []
+    if event.tool_name == "Bash" and _READ_LINE.fullmatch(str(event.tool_input.get("command", ""))):
         return []
     actions = [(argv, target) for argv, target in commands if not _local_read(argv)]
     if any(_has_credit(argv, event.tool_input) for argv, _ in actions):
@@ -894,16 +1010,87 @@ def _approval_context(event: hookio.HookEvent, target: Path, changed: bool) -> s
     return notice + "Match the launch directory and exact tool input. Verify the destination separately. "
 
 
+def _plain_index(ctx: gitctx.GitContext) -> bool:
+    """No alternate index, in-progress operation, signing or executable commit hooks."""
+    if any(key in os.environ for key in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")):
+        return False
+    root = ctx.worktree_root
+    code, _ = gitctx._status(["config", "--name-only", "--get-regexp",
+                              r"^(core\.hookspath|hook\..*)$"], root)
+    signing = gitctx._status(["config", "--bool", "--get", "commit.gpgsign"], root)
+    if code != 1 or signing not in ((1, ""), (0, "false")):
+        return False
+    gitdir = Path(gitctx._run(["rev-parse", "--absolute-git-dir"], root))
+    if any(hostos.exists(gitdir / name) for name in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD",
+                                                "rebase-merge", "rebase-apply", "sequencer", "BISECT_START")):
+        return False
+    hooks = ctx.common_dir / "hooks"
+    return not any(os.access(hooks / name, os.X_OK) for name in (
+        "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "post-index-change",
+        "reference-transaction", "pre-auto-gc"))
+
+
+def _private_commit(event: hookio.HookEvent, ctx: gitctx.GitContext) -> bool:
+    """Only a direct, ordinary commit from a clean start in the lead's own task tree."""
+    line = str(event.tool_input.get("command", ""))
+    if not re.fullmatch(r"""git commit -m (?:'[^'\r\n]+'|"[^"$`\\\r\n]+"|[\w.-]+)""", line):
+        return False
+    if not ctx.is_worktree or not ctx.head or ctx.branch == "HEAD":
+        return False
+    trunk = gitctx.trunk(ctx).name
+    if not trunk or ctx.branch == trunk or not _plain_index(ctx):
+        return False
+    return _owns_index(ctx, event.session_id)
+
+
+def _owns_index(ctx: gitctx.GitContext, session_id: str) -> bool:
+    from . import sessions, worktree
+
+    me = sessions.get(ctx, session_id)
+    if (not me or me.worktree != str(ctx.worktree_root) or me.branch != ctx.branch
+            or not me.snapshot or not sessions.is_live(ctx, me)
+            or worktree._another_chat_in(ctx, ctx.worktree_root, session_id)):
+        return False
+    # A dirty starting snapshot is a separate stash commit, never an ancestor.
+    if gitctx._status(["merge-base", "--is-ancestor", me.baseline_commit, ctx.head], ctx.worktree_root)[0]:
+        return False
+    changes = gitctx._run(["diff", "--cached", "--no-renames", "--ignore-submodules=none",
+                           "--name-status", "-z", "--"], ctx.worktree_root)
+    return sessions.owns_paths(ctx, session_id, changes.split("\0")[1::2])
+
+
+def _needs_commit_code(event: hookio.HookEvent, root: Path, argv: list[str], target: Path) -> bool:
+    from . import sessions
+
+    _, verb, args = gitpolicy.split_git(argv)
+    if verb == "commit" and _commit_mode(args) != "staged":
+        hookio.deny_tool("Stage the reviewed paths, then use git commit -m with the exact message.")
+    if not hookio.common_dir_of(str(target)):
+        hookio.deny_tool("Run the commit inside the verified checkout.")
+    ctx = gitctx.resolve(target)
+    if verb != "commit" or not _private_commit(event, ctx):
+        return True
+    # Honour an outstanding commit challenge. Leave publication approvals alone.
+    record = store.read_json(_path(event))
+    if _fresh(record) and record.get("word") == "+commit":
+        return True
+    action = _action(event, root, target, "+commit", corporate=True)
+    previewing = event.event_name == "ApprovalPreview"
+    if not sessions.private_commit_matches(ctx, event.session_id, action, previewing):
+        hookio.deny_tool("Check the staged diff, HEAD and message yourself, then run --preview again. Nothing ran.")
+    if previewing:
+        hookio.deny_tool("Private commit needs no code. Nothing ran.")
+    return False
+
+
 def _confirm(event: hookio.HookEvent, root: Path, argv: list[str], target: Path, *, corporate: bool) -> None:
     word = "+publish"
     if _history(argv):
-        _, verb, args = gitpolicy.split_git(argv)
-        if verb == "commit" and _commit_mode(args) != "staged":
-            hookio.deny_tool("Stage the reviewed paths, then use git commit -m with the exact message.")
-        if not hookio.common_dir_of(str(target)):
-            hookio.deny_tool("Run the commit inside the verified checkout.")
+        if not _needs_commit_code(event, root, argv, target):
+            return
         word = "+commit"
-    code, changed = _claim(event, _action(event, root, target, word), word, corporate=corporate)
+    action = _action(event, root, target, word, corporate=corporate)
+    code, changed = _claim(event, action, word, corporate=corporate)
     if code:
         notice = _approval_context(event, target, changed) if corporate else ""
         hookio.deny_tool(notice + "Stop. Show the user the exact action, target, visible content, revision, "

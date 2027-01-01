@@ -237,7 +237,7 @@ def status(cwd: str) -> str:
         return f"Codex workspace: {root}\npublication: INACTIVE (project disabled)\n"
     if corporate(cwd):
         return (f"corp workspace: {root}\nrules: {rules(root) or 'UNAVAILABLE'}\n"
-                "commit: +commit, publication: +publish per action (requires active hooks)\n")
+                "private commits verified by hook, otherwise +commit. Publication: +publish per action (requires active hooks)\n")
     return (f"Codex workspace: {root}\nrules: {rules(root) or 'UNAVAILABLE'}\n"
             "publication: +publish per action (requires active Codex hooks)\n")
 

@@ -385,7 +385,7 @@ def _claudes_tool(name: str, given: dict[str, Any]) -> tuple[str, dict[str, Any]
         asked = given.get("search_query")
         queries = [str(q.get("q") or "") for q in (asked if isinstance(asked, list) else [])
                    if isinstance(q, dict)]
-        return "WebSearch", {**given, "query": " ".join(q for q in queries if q)}
+        return "WebSearch", {"query": " ".join(q for q in queries if q), **given}
     return name, given
 
 

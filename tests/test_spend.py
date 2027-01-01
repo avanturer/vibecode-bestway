@@ -421,6 +421,88 @@ class TestCodexSpend(RepoCase):
         self.assertEqual(0, out.returncode, out.stderr)
         return out.stdout
 
+    def test_operations_separate_guardian_from_main_and_never_report_message_contents(self):
+        main = self.usage("root", "r")
+        review = ("event_msg", {"type": "raw_response_completed", "response_id": "review",
+                                "guardian": {"parent_turn_id": "r"}, "token_usage": main[1]["usage"]})
+        message = ("event_msg", {"type": "item_completed", "item": {
+            "id": "p", "type": "UserMessage", "content": [{"type": "text", "text": "+publish abcdef123456"}]}})
+        self.rollout("root", [("event_msg", {**review[1], "response_id": "r"}),
+                              main, review, review, message, message,
+                              ("event_msg", {**review[1], "guardian": None, "response_id": "r"}),
+                              ("response_item", {"type": "message", "role": "user", "content": "PRIVATE"}),
+                              ("response_item", {"type": "function_call", "call_id": "a",
+                                                 "name": "send_message_to_user_async", "arguments": "PRIVATE"}),
+                              ("response_item", {"type": "function_call", "call_id": "b",
+                                                 "name": "request_user_input_async", "arguments": "PRIVATE"})])
+        self.rollout("other", [("event_msg", {**review[1], "response_id": "unrelated"})])
+        args = ("--thread", "root", "--days", "0")
+        normal = self.report(*args)
+        self.assertNotIn("Guardian ", normal)
+        report = " ".join(self.report(*args, "--operations").split())
+        self.assertIn("Total - 1 3 7 5", report)
+        self.assertIn("Guardian - 1 3 7 5", report)
+        self.assertIn("Notifications 1 | questions 1", report)
+        self.assertIn("+publish 1 | +commit 0", report)
+        self.assertNotIn("abcdef123456", report)
+        self.assertNotIn("PRIVATE", report)
+
+    def test_operations_count_standalone_confirmation_replies_with_surrounding_whitespace(self):
+        replies = [" \t+publish  \n", "\n+commit 123456abcdef\t", "about +publish", "+publish again"]
+        messages = [("event_msg", {"type": "item_completed", "item": {
+            "id": str(i), "type": "UserMessage", "content": [{"type": "text", "text": text}]}})
+                    for i, text in enumerate(replies)]
+        self.rollout("root", [self.usage("root", "r"), *messages])
+        report = self.report("--thread", "root", "--days", "0", "--operations")
+        self.assertIn("+publish 1 | +commit 1", report)
+        self.assertNotIn("123456abcdef", report)
+
+    def test_repeated_reads_require_distinct_successes_and_matching_inputs_and_outputs(self):
+        read = {"type": "McpToolCall", "status": "completed", "readOnlyHint": True, "server": "s",
+                "tool": "get", "arguments": {"a": 1, "b": "PRIVATE"}, "result": {"content": "PRIVATE"}}
+        variants = [dict(id="a"), dict(id="a"), dict(id="b", arguments={"b": "PRIVATE", "a": 1}),
+                    dict(id="c", result={"content": "changed"}), dict(id="d", arguments={"a": 2}),
+                    dict(id="e", status="failed"), dict(id="f", readOnlyHint=False),
+                    dict(id="g", error="PRIVATE"), dict(id="h", result=None), dict(id="i", server="other"),
+                    dict(id="j", server="cua_repl"), dict(id="k", readOnlyHint=None),
+                    dict(id="l", readOnlyHint=None, status="failed"), dict(id="m", readOnlyHint=None, server="cua_repl")]
+        rows = [("event_msg", {"type": "item_completed", "item": {**read, **v}}) for v in variants]
+        self.rollout("root", [self.usage("root", "r"), *rows])
+        self.rollout("agent", [self.usage("agent", "a"), *rows], parent="root")
+        report = self.report("--thread", "root", "--days", "0", "--operations")
+        self.assertIn("Successful read-only MCP calls 5 | exact repeats 1", report)
+        self.assertIn("Successful non-CUA MCP calls without readOnlyHint 1", report)
+        self.assertNotIn("PRIVATE", report)
+
+    def test_operations_pair_outputs_by_id_in_the_window_and_separate_sleep(self):
+        self.rollout("root", [self.usage("root", "r")])
+        path = self.sessions / "root.jsonl"
+        events = [(5, "function_call", "s", "clock", "sleep"), (6, "custom_tool_call", "j", "mcp__cua_repl", "js"),
+                  (7, "custom_tool_call_output", "j", "", ""), (8, "function_call_output", "s", "", ""),
+                  (9, "function_call", "lost", "clock", "sleep"), (10, "function_call_output", "lost", "", "")]
+        with path.open("a", encoding="utf-8") as stream:
+            for sec, kind, ident, namespace, name in events:
+                payload = {"type": kind, "namespace": namespace, "name": name, "call_id": ident, "output": "PRIVATE"}
+                stream.write(json.dumps({"timestamp": f"2020-01-02T03:04:{sec:02}Z",
+                                         "type": "response_item", "payload": payload}) + "\n")
+        (self.sessions / "copy.jsonl").write_bytes(path.read_bytes())
+        report = self.report("--operations", "--between", "2020-01-02T03:04:05Z", "2020-01-02T03:04:10Z")
+        self.assertIn("CUA calls 1 | resets 0", report)
+        self.assertIn("Sleep calls 2 | observed duration 3.000s | unpaired 1", report)
+        self.assertIn("Time to non-sleep outputs 1.000s", report)
+        self.assertIn("Guardian - unknown", " ".join(report.split()))
+        self.assertNotIn("PRIVATE", report)
+
+    def test_orphan_outputs_cannot_complete_a_different_threads_sleep(self):
+        call = {"type": "function_call", "namespace": "clock", "name": "sleep", "call_id": "id"}
+        self.rollout("root", [self.usage("root", "r"), ("response_item", call)])
+        self.rollout("agent", [self.usage("agent", "a"), ("response_item", {
+            "type": "function_call_output", "call_id": "id", "output": "PRIVATE"})], parent="root")
+        report = self.report("--thread", "root", "--days", "0", "--operations")
+        self.assertIn("Sleep calls 1 | observed duration unknown | unpaired 1", report)
+        self.assertIn("Paired top-level outputs 0", report)
+        self.assertNotIn("PRIVATE", report)
+
     def test_help_names_both_default_stores(self):
         self.assertIn("archived_sessions", self.report("--help"))
 
@@ -533,6 +615,24 @@ class TestCodexSpend(RepoCase):
         self.assertIn("45 tokens", self.report("--days", "0", "--all"))
         self.assertIn("0 requests", self.report("--days", "1"))
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS temporary directory aliases")
+    def test_system_aliases_select_the_project_but_retargetable_links_do_not(self):
+        physical = self.repo.resolve()
+        if not (physical.is_relative_to("/private/var") or physical.is_relative_to("/private/tmp")):
+            self.skipTest("temporary directory outside the macOS aliases")
+        alias = Path("/") / physical.relative_to("/private")
+        self.assertTrue(alias.samefile(physical))
+        link = physical.parent / "custom-link"
+        link.symlink_to(physical, target_is_directory=True)
+        self.rollout("mine", [self.usage("mine", "m", "owned")], cwd=alias)
+        self.rollout("other", [self.usage("other", "o")], cwd=alias.parent / "other")
+        self.rollout("linked", [self.usage("linked", "l")], cwd=link)
+        self.rollout("ambiguous", [self.usage("ambiguous", "u")], cwd=link / ".." / physical.name)
+        report = self.report("--days", "0", "--operations")
+        self.assertIn("15 tokens", report)
+        self.assertIn("main owned 1 3 7 5", " ".join(report.split()))
+        self.assertIn("60 tokens", self.report("--days", "0", "--all"))
+
     def test_partial_data_never_silently_looks_like_a_complete_report(self):
         self.rollout("old", [("event_msg", {"type": "token_count"})])
         self.rollout("mine", [self.usage("mine", "m"), ("token_usage_record", {"usage": {}})])
@@ -591,6 +691,26 @@ class TestCodexSpend(RepoCase):
         report = self.report("--days", "0")
         self.assertIn("15 tokens", report)
         self.assertIn("incomplete", report.lower())
+
+    def test_deep_operations_do_not_hide_readable_outputs_or_inflate_repeat_counts(self):
+        nested = "PRIVATE"
+        for _ in range(100):
+            nested = [{"value": nested}]
+        rows = [self.usage("mine", "m")]
+        for ident, value in (("too-deep", nested), ("valid", {"value": "ok"})):
+            rows.extend([
+                ("response_item", {"type": "function_call", "name": "lookup", "call_id": ident}),
+                ("response_item", {"type": "function_call_output", "call_id": ident, "output": value}),
+                ("event_msg", {"type": "item_completed", "item": {
+                    "type": "McpToolCall", "id": ident, "server": "s", "tool": "get", "arguments": {},
+                    "readOnlyHint": True, "status": "completed", "result": value}})])
+        self.rollout("mine", rows)
+        report = self.report("--thread", "mine", "--days", "0", "--operations")
+        self.assertIn("15 tokens", report)
+        self.assertIn("Incomplete", report)
+        self.assertIn("Paired top-level outputs 1", report)
+        self.assertIn("Successful read-only MCP calls 1 | exact repeats 0", report)
+        self.assertNotIn("PRIVATE", report)
 
     def test_explicit_interval_is_utc_and_excludes_the_upper_bound(self):
         self.rollout("mine", [self.usage("mine", "m")])
