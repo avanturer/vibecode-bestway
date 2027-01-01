@@ -32,9 +32,9 @@ from vibecode_bestway import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from vibecode_bestway import config, founder, hookio, limits, pullrequest, redact, selfupdate, sessions  # noqa: E402
+from vibecode_bestway import config, corp, founder, hookio, limits, pullrequest, redact, selfupdate, sessions  # noqa: E402
 from vibecode_bestway.founder import strip_envelopes  # noqa: E402
-from vibecode_bestway.gitctx import resolve  # noqa: E402
+from vibecode_bestway.gitctx import GitContext, resolve  # noqa: E402
 from vibecode_bestway.statements import (  # noqa: E402
     is_harness_block,
     is_pasted_output,
@@ -103,6 +103,14 @@ def _prompt():
         raise
 
 
+def _retained(ctx: GitContext, text: str) -> str:
+    if config.profile(ctx) == config.CORP:
+        if re.fullmatch(r"\+(?:commit|publish)(?: [0-9a-f]{12})?", text.strip()):
+            return ""
+        text = corp.without_codes(text)
+    return redact.scrub(redact.strip_control(text))
+
+
 def main() -> None:
     event, ctx = _prompt()
 
@@ -119,7 +127,7 @@ def main() -> None:
         #
         # Control characters go too: this text is rendered into an injected block, and an
         # ANSI escape or an RTL override in it is a way to make the board lie.
-        safe = redact.scrub(redact.strip_control(prompt))
+        safe = _retained(ctx, prompt)
         # A gate switch the founder asked for, in their own words, written where no
         # session can reach it. This is the whole authorisation for `vbw set`: the
         # remedy every gate names has to be one the session can perform and cannot perform
@@ -220,8 +228,7 @@ def main() -> None:
         # As typed, `/goal` and all: what the statement above instructs is the condition,
         # but what the founder said is the command, and the restore after a compaction names
         # it as the opening request (#424).
-        _keep_the_words(ctx, event, redact.scrub(redact.strip_control(
-            strip_envelopes(event.prompt or "").strip())))
+        _keep_the_words(ctx, event, _retained(ctx, strip_envelopes(event.prompt or "").strip()))
     limits.record_under_codex(ctx, event.transcript_path)
     # Record the user's words before starting any background work.
     if event.prompt and config.profile(ctx) != config.CORP:

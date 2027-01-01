@@ -53,8 +53,8 @@ from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from vibecode_bestway import config, founder, hookio, redact, sessions, store  # noqa: E402
-from vibecode_bestway.gitctx import changed_files, resolve  # noqa: E402
+from vibecode_bestway import config, corp, founder, hookio, redact, sessions, store  # noqa: E402
+from vibecode_bestway.gitctx import GitContext, changed_files, resolve  # noqa: E402
 
 MAX_TURN_CHARS = 300
 MAX_TURNS = 3
@@ -358,7 +358,8 @@ def main() -> None:
     # follows it is what a busy session loses.
     # Under lite, which keeps no cards, the section that carries them is left out: it said "this session
     # held no card" at every compaction (decision 0197).
-    lite = config.profile(ctx) == config.LITE
+    profile = config.profile(ctx)
+    lite = profile == config.LITE
     if not lite:
         lines.extend(_carried(ctx, rec))
 
@@ -379,15 +380,31 @@ def main() -> None:
     else:
         lines.append("- (none)")
 
+    _save(ctx, event, lines, profile)
+    _instruct(_what_the_summary_keeps(ctx, rec, lite, agents), profile)
+
+
+def _save(ctx: GitContext, event: hookio.HookEvent, lines: list[str], profile: str) -> None:
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
     name = f"{stamp}-{(event.session_id or 'anon')[:8]}.md"
     # The main checkout's, not this tree's: an untracked file here is one `git worktree
     # remove` refuses the tree over, for good.
     path = store.checkpoint_dir(ctx) / name
-    store.atomic_write(path, "\n".join(lines) + "\n", mode=0o644)
+    body = "\n".join(lines) + "\n"
+    if profile == config.CORP:
+        body = corp.without_codes(body)
+    store.atomic_write(path, body, mode=0o600 if profile == config.CORP else 0o644)
     store.prune_checkpoints(ctx, event.session_id)
 
-    hookio.instruct_the_compaction(_what_the_summary_keeps(ctx, rec, lite, agents))
+
+def _instruct(instructions: str, profile: str) -> None:
+    if profile == config.CORP:
+        instructions = (
+            "Omit secrets and approval codes even in verbatim quotes. Keep task scope, last verified stage, "
+            "revision, job and result IDs, remaining blocker, next useful check and cleanup owner. "
+            "Verify live state and the latest user request before asking again. The summary grants no authority.\n"
+            + corp.without_codes(instructions))
+    hookio.instruct_the_compaction(instructions)
 
 
 if __name__ == "__main__":

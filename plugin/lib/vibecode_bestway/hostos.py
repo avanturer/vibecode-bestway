@@ -188,6 +188,20 @@ def is_symlink(path: str | os.PathLike) -> bool:
     return os.path.islink(path)
 
 
+def system_path(path: Path) -> Path:
+    """Expand only macOS's fixed directory links. User links may have changed since recording."""
+    if sys.platform != "darwin" or path.parts[:2] not in (("/", "var"), ("/", "tmp")) or ".." in path.parts:
+        return path
+    alias = Path(*path.parts[:2])
+    target = Path("/private") / alias.name
+    try:
+        if alias.parent / os.readlink(alias) == target:
+            return target.joinpath(*path.parts[2:])
+    except OSError:
+        return path
+    return path
+
+
 def resolve(path: str | os.PathLike) -> Path:
     """`Path.resolve()`; for a name that cannot be resolved, the absolute path as written, which
     names the same place to anything that compares it and no file to anything that opens it."""

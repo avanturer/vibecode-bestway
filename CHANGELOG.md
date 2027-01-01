@@ -1,5 +1,44 @@
 # Changelog
 
+## v6.0.0
+
+- Breaking change for corp. ChatZone is read-only. More shared pipeline,
+  CI, wiki, calendar and issue actions require a publication preview.
+- The lead can commit its own staged changes privately in an isolated task
+  worktree when the active hook verifies ownership and local conditions.
+  Publication checks still apply separately.
+- Allow team directory reads, personal calendar categories and simple
+  S3 listings and GitHub API reads without a publication prompt.
+
+## v5.1.0
+
+- Corp separates forecasts from binding limits, checks how to stop work and
+  avoids repeated alerts about unchanged jobs. The optional `observe.py --changes`
+  compares two timed snapshots without storing them.
+- Recovery omits standalone approval replies and reports when a live
+  coded approval could not be verified. Check the original user turn before claiming consent.
+
+## v5.0.0
+
+- Breaking change for corp. Recognised Exa tools are refused. Use the ChatGPT
+  Parallel app or permitted native search. Lite and full keep their search order.
+- A second approval preview could overwrite the first during parallel work.
+  Corp keeps the active preview, hides codes on recovery and distinguishes
+  actions performed by the owner from those executed by the agent.
+- Check execution IDs and ambiguous results with the private observation helper.
+  The local SSH version check no longer requires publication approval.
+- `vbw spend --codex --operations` shows Guardian usage, repeated reads, user
+  contacts and observed tool durations separately from model totals.
+
+## v4.13.1
+
+- Corp mistook directory lookups for chat writes when a catalog used a teams
+  prefix. Both hosts now recognise member and asset listings from dedicated
+  providers while retaining messenger restrictions.
+- Corp checks the intended session and runtime access before asking for a launch.
+  It distinguishes monitoring intervals from approval deadlines and rechecks
+  the target when another session takes focus.
+
 ## v4.13.0
 
 - Corp identifies the running SessionStart version and explains how to check updates.

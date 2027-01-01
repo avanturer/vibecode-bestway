@@ -2237,7 +2237,13 @@ class Call:
 
 def main() -> None:
     heard = hookio.read_event()
-    if sys.argv[1:] == ["--preview"]:
+    preview = sys.argv[1:] == ["--preview"]
+    # Exa's request_* and create_* also look like publications. Never issue or replace a code.
+    if search.is_exa(heard.tool_name):
+        cwd = os.getcwd() if preview else heard.cwd or os.getcwd()
+        if workspace.corporate(cwd) and (not hookio.common_dir_of(cwd) or config.enforcing(hookio.repo(cwd))[0]):
+            hookio.deny_tool(search.CORP)
+    if preview:
         chat = (os.environ.get(hookio.SESSION_ENV) or os.environ.get("CODEX_THREAD_ID")
                 if hookio.codex() else os.environ.get("CLAUDE_CODE_SESSION_ID"))
         publication.preview(heard, promotes, os.getcwd(), chat or "")
@@ -2292,6 +2298,11 @@ def _workspace_settings(event: hookio.HookEvent) -> None:
 def judge(heard: hookio.HookEvent, rules, said: "Call | None" = None) -> "Call":
     """The call judged by `rules`, told what `said`, a write of the same patch before it, was."""
     _workspace_settings(heard)
+    # A linked corp folder can have no Git tree. Check it before placement consults an old checkout.
+    if search.web_tool(heard.tool_name):
+        cwd = heard.cwd or os.getcwd()
+        if not hookio.common_dir_of(cwd) and workspace.corporate(cwd):
+            _check_search(heard, corporate=True)
     event = hookio.placed(heard, functools.partial(_written, heard))
     ctx = hookio.repo(event.place)
     cfg = config.load(ctx)
@@ -2366,15 +2377,20 @@ def one_pull_request_read(call: Call) -> None:
 
 
 def searches(call: Call) -> None:
-    event = call.event
-    # A query is read by whoever runs the engine it goes to, so a credential in it is refused
-    # before it leaves, whichever tool carries it. Parallel's and Exa's then run unasked: the
-    # plugin ships them and sends the harness's WebSearch through them (decision 0049).
-    if search.judged(event.tool_name):
+    if search.web_tool(call.event.tool_name):
+        _check_search(call.event, corporate=config.profile(call.ctx) == config.CORP)
+
+
+def _check_search(event: hookio.HookEvent, *, corporate: bool) -> None:
+    if corporate and search.is_exa(event.tool_name):
+        hookio.deny_tool(search.CORP)
+    if not corporate and event.tool_name == "WebFetch":
+        hookio.emit_silent()
+    if search.judged(event.tool_name) or event.tool_name == "WebFetch":
         leaked = search.secrets_in(event.tool_input)
         if leaked:
             hookio.deny_tool(search.refusal(event.tool_name, leaked) + REFUSAL_IS_YOURS)
-        if search.vouched(event.tool_name):
+        if not corporate and search.vouched(event.tool_name):
             hookio.allow_tool("vibecode-bestway: a search through Parallel or Exa, with no "
                               "credential in it.")
         hookio.emit_silent()

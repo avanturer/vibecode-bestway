@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.13.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-6.0.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -845,6 +845,16 @@ file cannot always be detected from the remaining logs. Thread totals follow rec
 parent links. Separate CLI calls without a parent link and ephemeral calls without a
 rollout can incur additional usage outside this report.
 
+Add `--operations` to `vbw spend --codex` to count observed browser calls,
+notifications, questions, standalone confirmation replies and repeated reads.
+Guardian usage is separate from Total. Matching successful MCP reads require
+a read-only hint and identical recorded arguments and results in the same
+service and environment. Rechecking live state may be necessary. Replies
+are messages, not evidence that an action succeeded. Tool and sleep times
+sum matched call/output intervals and can overlap. Unpaired calls, missing
+logs and unobserved work limit coverage. No command bodies, answers or
+result contents are printed or stored by the report.
+
 ## The gates
 
 | Gate | Event | Posture | Does |
@@ -1153,6 +1163,21 @@ pass a short UTF-8 summary with dated references on stdin to
 one copy under the common Git directory. Other clones have their own maps.
 Keep transcripts, credentials and personal information out. Local records never grant access.
 
+For public research in corp, prefer the ChatGPT Parallel app when available.
+Use permitted native search for gaps. Corp hooks deny recognised Exa operations,
+including login attempts. No search agent should start an OAuth flow or use
+the browser to restore access. The shared server manifest remains available
+to lite and full. A host may discover servers before it invokes a project hook.
+
+For status reads, reuse the verified service, account, revision and execution
+ID. Batch reads and recover the original receipt before asking for a link.
+Use native status directly when sufficient. The optional [observation helper](plugin/corp/observe.py)
+matches complete snapshots locally. Its `--changes` mode compares two dated
+reads and returns changed statuses. See the [run guide](plugin/corp/experiments.md#recover-a-run-from-a-native-read).
+Use the UI for missing fields or when expressly requested. Keep forecasts separate
+from agreed limits. Check progress on delay and confirm a viable stop route before
+launch. The helper neither schedules reads nor stops jobs.
+
 Corporate messengers are **read-only**, including for the lead. Keep proposed
 wording in the private assistant chat. No approval unlocks messaging. Hooks refuse
 recognised writes such as Slack and Teams tools. Use read-only connectors and
@@ -1190,15 +1215,23 @@ team decision or carries external commitments, use one evidence review if no
 existing result review covers it, even without code. Check usefulness,
 correctness, readability, cost and downstream effects. Tell the owner what ran,
 what was simulated and which decisions remain. Behaviour changes also need
-independent review of the approved commit before push. Verify the recorded
+independent review of the actual commit before push. Verify the recorded
 verdict against the actual Git diff.
 
 Only the lead may commit. Stage the reviewed paths and use `git commit -m "…"`.
-Check the exact message and staged diff. Approve with the displayed `+commit CODE`.
-The index tree is part of the approval. A push, PR, shared job or other
+Check the exact message and staged diff. In an isolated task worktree the
+active hook can verify a clean start and the lead's current file leases.
+Preview the exact command as described in the [delivery guide](plugin/corp/delivery.md).
+That routine private commit needs no code. For other permitted commits use
+the displayed `+commit CODE`. The approval covers the index tree.
+A push, PR, shared job or other
 recognised external action needs its own `+publish CODE` as described below.
 These are hook checks, subject to the same coverage limits as linked workspaces.
-For visible actions without hooks require a separate explicit plus reply after preview.
+For visible agent writes without hooks require a separate explicit plus reply after preview.
+Keep one active preview per chat. An unrelated user turn cancels its code.
+When the owner alone performs the write, prepare a private draft, show the
+consequences and verify the outcome afterwards. Request an additional written
+reply only if required by policy. Shared autosave is already a write.
 Use company access controls, protected branches and CI independently.
 
 For architecture, stack and model choices every profile asks the web researcher

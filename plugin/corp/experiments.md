@@ -6,8 +6,18 @@ requests. Check whether a suitable result already exists before starting work.
 ## Check actual effects
 
 - Verify source, schema, version, sufficient sample, data policy, allowed storage
-  and removal. Check access early through approved paths. Distinguish network,
-  service and permission failures before drafting a minimal IDM request.
+  and removal. Check the runtime identity and its access to each required source
+  and destination before requesting a launch. Verify credential bindings through
+  authorised metadata without exposing values. A similar job or personal login
+  cannot establish them. If unverified, name the gap and check the approved
+  provisioning path. Never substitute personal credentials for a service binding.
+- Use an available approved connector, CLI or SDK for the operation it supports.
+  Before a manual handoff, check the exact execution environment where possible.
+  A notebook and a non-interactive shell can differ in executable paths and
+  certificate trust. Verify both without weakening TLS or starting the job.
+  If only owner input is missing, hand off that step alone and check the result.
+  Check status and log access by job ID where available. Distinguish missing
+  tools, connectivity, service errors and permissions before requesting access.
 - Trace effective config, identity, default tracking, callbacks, mounts, logs and
   output destinations, including SDK auto-uploads. Follow the graph through final
   steps. Identify the actual build, Execution, computing Jobs and recorded Runs.
@@ -21,9 +31,13 @@ requests. Check whether a suitable result already exists before starting work.
 - Within existing authority and limits, personal scratch writes, normal platform
   metering, a personal JupyterHub server and isolated private computation need no
   Bestway approval. This includes creating a private notebook and routine setup.
-  Reuse installed dependencies. Install only from an authorised source into an
-  approved isolated destination with known effects. Never assume isolation grants
-  permission. Recheck on changes. For shared or separately charged jobs,
+  Reuse installed dependencies. Install only for a required operation, from an
+  authorised source into an approved isolated destination with known effects.
+  Cover permitted fallback routes in the same preflight. If one fails, verify
+  the last attempt before resuming on another. No repeat consent for reads or
+  recovery inside the reviewed bounds. Respect stricter task and tool rules.
+  Never assume isolation grants permission. Recheck on changes.
+  For shared or separately charged jobs,
   visible tracking, registration, shared writes, new access or extra budget,
   resolve authority and follow delivery.md. If effects are unknown, inspect or
   stay local. Never switch tools to evade a gate.
@@ -38,7 +52,8 @@ bounded retries, recovery and cleanup together. Define transition and stop crite
 
 1. In private scratch prepare a short scope file covering question, baseline,
    success criterion, input and environment versions, invocation, allowed
-   parameters, destinations, effects, maximum time, spend, resources and cleanup.
+   parameters, destinations, effects, forecasts, resource and spending bounds,
+   stop conditions and cleanup. Include a reference for each hard limit.
    Freeze the actual script or ordered cells, imported project code, config and
    dependency versions. Include setup and shell cells. Use no secrets or raw data.
 2. Give the reviewer the task, constraints and ordered paths. From this guide's
@@ -76,14 +91,21 @@ no remote preflight, allocation or extra approval.
   Scale inside verified bounds without asking again. Recheck changes beyond them.
   Account for remaining work and restart losses. Release unused capacity. On
   memory pressure change chunking, reader or profile. Preserve all required inputs.
-- Base limits on requirements, actual constraints or measurements with headroom.
+- Forecasts never set limits. Use comparable runs for estimates. Name differences
+  in code, data, hardware, parallelism and queue time. Check actual worker and
+  thread counts when relevant. Peak allocation times estimated duration gives
+  a planning figure only. Never turn it into a quota or bundle a speculative
+  cutoff into an approval. A preference for speed grants no new access or spend.
+- Honour real limits from the owner, policy, quota or service, including previously
+  agreed bounds. If a required ceiling is missing, resolve that gap before launch.
   Distinguish a tool wait from access expiry, process timeout, idle timeout and
-  allocation deadline. If a timeout kills work, choose a sufficient wait or an
-  approved durable runner beforehand. After a wait ends check the original ID.
-  Resume monitoring healthy work. Investigate stalls and honour stop conditions.
-- Before unattended work verify how the resource will be returned within budget
-  even if the client disappears. Otherwise use a suitable queue or a supervised window
-  with time to stop. Shortening computation alone cannot bound the allocation.
+  allocation deadline. Allow for measured or guaranteed shutdown time. If a timeout
+  kills work, choose a sufficient wait or an approved durable runner beforehand.
+- Before unattended work verify the stop route, authority and return of resources
+  within budget even if the client disconnects. Check status, logs, outputs and
+  cancellation separately. A reachable owner alone cannot guarantee a hard cutoff.
+  If automatic cleanup is unavailable, use a supervised window with a viable
+  fallback. Hold a launch if any required boundary cannot be met.
 - Before scaling verify that evidence survives both disconnect and resource release.
   Reuse matching checks. Prefer durable platform records. Otherwise keep permitted
   private aggregates in approved persistent storage with run and input versions,
@@ -101,24 +123,68 @@ no remote preflight, allocation or extra approval.
   evidence. Avoid fault injection on live services. If uncertain, defer only
   work that depends on the missing safety check.
 
-## Personal JupyterHub in the browser
+## Personal JupyterHub
 
-Use the existing approved browser session. Inspect the Hub control panel and running
-kernels, workspace sharing and effective quota. Select the suitable personal server
-or start one within the verified limits. Use a private notebook and compare the actual
-ordered cell sources with the reviewed inputs before executing. An app connection
-alone cannot identify a tab. Verify profile, tab and focus before input. Reuse
-valid bindings. Check current values, hidden cells and alerts outside the panel.
+Verify the server, owner, running kernels, sharing and effective quota through an
+approved source. Use the Hub panel when required or when evidence is incomplete.
+Reuse a suitable personal server or start one within verified limits. For an approved
+remote shell confirm the same server and reviewed inputs. Keep the same gates.
+
+For browser work reuse the approved session. Verify profile, tab and focus before
+input. If focus moves, reacquire the target and check actual effects before continuing.
+Use a private notebook. Compare ordered cell sources with reviewed inputs before
+execution. Check current values, hidden cells and alerts outside the panel.
 Use changes only against a known baseline. Expand inspection on gaps. Hold execution
 if the full source cannot be verified. Check outputs, job state and usage after
 each stage. Stop your kernel and, for an otherwise idle allocation you started,
-stop the server in the control panel. Refresh to confirm release.
+stop the server using approved controls. Refresh to confirm release.
 
 The agent enforces these steps. Browser hooks cannot see the live notebook or prove
 privacy. The file check grants no tool permission. Generic notebook connectors and
 job launchers may still require confirmation. Choose a suitable supported workflow
 up front. Never route around a refusal. If scope or review cannot be established,
 continue local preparation and report the specific gap.
+
+## Recover a run from a native read
+
+Start with the exact ID or a unique service correlation key. Check the service,
+account, environment, revision and attempt. Inspect all relevant pages. Batch
+status reads. Use the browser only for missing fields or requested UI checks.
+A login, a visible method and successful access to a specific field prove different
+things. A client timeout alone cannot establish a permission failure.
+
+For a clear result use the native response directly. For a large or ambiguous
+read the optional local helper `python3 observe.py`
+takes a reduced JSON snapshot on stdin. Example for one scope and revision:
+
+```json
+{"scope":"service/account/env","revision":"v4","ids":["job1"],"complete":true,
+ "rows":[{"scope":"service/account/env","revision":"v4","id":"job1","status":"running"}]}
+```
+
+Use one stable scope and one attempt per ID. Supply only permitted opaque IDs
+and status values. For a lost ID replace `ids` with `"correlation":"request1"`
+and provide the service's correlation field on every row in scope. Mark complete
+only after verifying coverage at the source. It returns the matched IDs and
+statuses in requested order. A nonzero exit means unresolved. It never proves
+absence, freshness, permission or successful execution. Never retry a write
+from missing, conflicting or incomplete evidence. Resolve it at the source.
+
+For repeated batches only, `python3 observe.py --changes` accepts a JSON object
+with `current` and `previous` snapshots as above (exact IDs) and `max_age_s`, a
+positive integer from the monitoring requirement. Each snapshot also needs
+`observed_at`, the verified read time in whole Unix seconds. Keep the last accepted
+snapshot as previous. Never redate cached data. Use a fresh read without this
+helper if trustworthy timing is unavailable. It rejects stale, future or out-of-order
+current reads and changed identity. An empty list means no status changes. Check
+progress, limits and cleanup independently. It cannot verify timestamps itself.
+
+Keep ID links, last verified stage, version, blocker and next check in the same
+permitted private note. Do not copy codes or consent. On reconnect compare the
+complete saved definition with the reviewed inputs using the supported parser
+when formatting differs. Verify separate form fields, triggers and defaults.
+If equivalence is uncertain, hold the dependent launch. Confirm the result
+independently of the submission. A previous attempt's error is not live status.
 
 ## Run and release
 
@@ -145,18 +211,27 @@ continue local preparation and report the specific gap.
   allocation and verify quota return. Preserve others' work.
 - Use the narrowest sufficient approved source. For long runs record in the same
   private note the distinct execution, job and result IDs, version, result location,
-  next check, allocation deadline, who will stop it and how. Keep only permitted
+  next check, any allocation deadline, who will stop it and how. Keep only permitted
   references within retention limits. Exclude credentials and raw logs.
   Resume pending calls by their own ID. Wait for a supported event or the
-  next useful check, leaving time to cancel and clean up. Avoid tight polling.
-  On notification or reconnect read fresh state for the original job and required
-  tasks. If its ID was lost, check history, filters and pagination against version
+  next useful check. Back off on unchanged state within monitoring, cancellation
+  and cleanup deadlines. Reuse the ID mapping. On reconnect read fresh state
+  for the original job and required tasks. Use logs or dashboards for gaps, changes
+  or decisions only. If a forecast slips, check progress,
+  expected publication stage, health, remaining budget and cost of restarting.
+  Continue healthy authorised work. A late report alone cannot prove a stall.
+  Report a terminal failure promptly with known impact, then investigate the cause.
+  Warn once when a real limit is at risk. Give the source, remaining margin
+  and exact action. Repeat only for a material change, escalation required by
+  policy or agreed reminder. Record the last alert and next check with the IDs
+  before switching tasks. Never wait through a real stop condition.
+  If the ID was lost, check history, filters and pagination against version
   and known details. A time match or empty first page is inconclusive. Never repeat
   an uncertain submission. Verify saved output before resuming only proven missing
   or failed stages. Reject partial output. Keep missing evidence explicit.
-- Reuse computed features where valid. Set a deadline and server-side expiry
-  when available. Extend within bounds
-  for active work only. Release while waiting for people or future data.
+- Reuse valid features. For a binding deadline use authorised server expiry when
+  available. For work without a time cap, monitor progress and release on completion.
+  Extend within bounds for active work only. Release idle resources while waiting.
 - Before reporting platform results, verify the build, effective inputs, job states
   and saved artifacts. Check row identity, order and omissions. Reconcile every
   reported metric and cutoff against its reference where available. Mark gaps.
