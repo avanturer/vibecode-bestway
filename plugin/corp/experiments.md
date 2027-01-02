@@ -15,7 +15,8 @@ requests. Check whether a suitable result already exists before starting work.
   Before a manual handoff, check the exact execution environment where possible.
   A notebook and a non-interactive shell can differ in executable paths and
   certificate trust. Verify both without weakening TLS or starting the job.
-  If only owner input is missing, hand off that step alone and check the result.
+  Complete private checks yourself. Require a personal click or attendance only
+  for a verified owner-only step. Hand off that step alone and check the result.
   Check status and log access by job ID where available. Distinguish missing
   tools, connectivity, service errors and permissions before requesting access.
 - Trace effective config, identity, default tracking, callbacks, mounts, logs and
@@ -37,10 +38,13 @@ requests. Check whether a suitable result already exists before starting work.
   the last attempt before resuming on another. No repeat consent for reads or
   recovery inside the reviewed bounds. Respect stricter task and tool rules.
   Never assume isolation grants permission. Recheck on changes.
-  For shared or separately charged jobs,
-  visible tracking, registration, shared writes, new access or extra budget,
-  resolve authority and follow delivery.md. If effects are unknown, inspect or
-  stay local. Never switch tools to evade a gate.
+  Distinguish private metering, team-visible experiment records and a change to
+  live service. Check consumers of shared defaults, triggers, writes and quotas.
+  A shared offline run needs launch approval under delivery.md. Its ordinary
+  downstream records belong in that preview. Do not ask per worker or metric.
+  Keep separate gates for registration, new access, additional spend and any
+  independent write. If effects are unknown, inspect or stay local. Never switch
+  tools to evade a gate.
 
 ## One review per executable version
 
@@ -102,10 +106,12 @@ no remote preflight, allocation or extra approval.
   allocation deadline. Allow for measured or guaranteed shutdown time. If a timeout
   kills work, choose a sufficient wait or an approved durable runner beforehand.
 - Before unattended work verify the stop route, authority and return of resources
-  within budget even if the client disconnects. Check status, logs, outputs and
-  cancellation separately. A reachable owner alone cannot guarantee a hard cutoff.
-  If automatic cleanup is unavailable, use a supervised window with a viable
-  fallback. Hold a launch if any required boundary cannot be met.
+  within budget even if the client disconnects. Check each agreed stop condition.
+  A timer alone misses stalls and duplicates. Verify the actual runtime can observe
+  and act without another reply. A method name or successful read cannot prove this.
+  Prefer native controls. If coverage is missing, hold only the affected launch.
+  Use a supervised window only with a viable fallback. An owner on call alone
+  cannot guarantee a hard cutoff.
 - Before scaling verify that evidence survives both disconnect and resource release.
   Reuse matching checks. Prefer durable platform records. Otherwise keep permitted
   private aggregates in approved persistent storage with run and input versions,
@@ -118,6 +124,10 @@ no remote preflight, allocation or extra approval.
   timeout, cancellation after acceptance and repeated interrupts as applicable.
   On cancellation stop new submissions and retries. Account for in-flight work,
   cancel where authorised, reconcile, stop children and verify remote cleanup.
+  Distinguish pausing a schedule, stopping one execution and killing one job.
+  After a stop request check the original execution, queued and running children,
+  retries and actual quota return. A cancelled parent can still have live workers.
+  When evidence is incomplete report cleanup as unverified. Never resubmit blindly.
   For managed services accept verified native cancellation and resource return
   under matching conditions. Check both layers when combined. Reuse current
   evidence. Avoid fault injection on live services. If uncertain, defer only

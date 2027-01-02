@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-6.0.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-6.1.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -1202,6 +1202,13 @@ review of remote code and its limits, reuses suitable sessions and verifies clea
 In the normal JupyterHub browser workflow, a verified personal server within
 existing rights and quota needs no routine Bestway confirmation. Generic job
 and notebook connectors cannot prove that scope and retain publication checks.
+A shared offline run can consume quota and create records without deploying a
+product. Include those effects in the launch preview. Where both controls
+accept the same reply, use the exact Bestway confirmation once. Saving a new
+version and starting it remain separate decisions. For unattended work verify
+that cancellation and cleanup survive a disconnect. Check the underlying jobs
+even if the parent reports cancellation.
+
 A changed script or scope needs another review. The bundled
 `experiment.py` compares files with the reviewed ID. The agent must verify the live
 runtime, reviewer response and effects. Browser activity and arbitrary scripts can

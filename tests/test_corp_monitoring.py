@@ -91,11 +91,16 @@ class TestRestart(corp.CorpCase):
         self.assertNotIn("Set a deadline and server-side expiry", guide)
         for clause in ("--changes", "Forecasts never set limits", "cost of restarting",
                        "without a time cap", "any allocation deadline",
-                       "stop route", "fresh read", "reference for each hard limit"):
+                       "stop route", "fresh read", "reference for each hard limit",
+                       "team-visible experiment records and a change to live service",
+                       "Do not ask per worker or metric", "Check each agreed stop condition",
+                       "act without another reply", "queued and running children, retries and actual quota return",
+                       "A cancelled parent can still have live workers"):
             self.assertIn(clause, guide)
         delivery = " ".join((GUIDES / "delivery.md").read_text().split())
         for clause in ("original user turn", "supported configuration", "one coherent change",
                        "before asking for approval"):
             self.assertIn(clause, delivery)
         role = (BIN.parent / "agents" / "independent-reviewer.md").read_text()
-        self.assertIn("challenge each hard limit", " ".join(role.split()))
+        for clause in ("challenge each hard limit", "resource release survive client loss"):
+            self.assertIn(clause, " ".join(role.split()))

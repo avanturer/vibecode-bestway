@@ -104,7 +104,9 @@ Get fresh independent-reviewer preflight once per exact package and bounds befor
 Only the lead manages JupyterHub sessions. Use UI where required.
 Run private trials and personal servers within verified scope and quota without routine approval.
 Keep connector gates. Reuse sessions, batch trials, verify before retrying.
-Forecasts never set limits. Verify stop access. Check progress. Back off on unchanged state.
+Classify actual effects. A production host alone does not make a trial a deployment.
+Forecasts never set limits. Verify stop access and cleanup after disconnect before unattended work.
+Check progress. Back off on unchanged state.
 Always release and verify your own allocations.
 Ask once per unchanged blocker. Say what lets work resume. Repeat only on changed action,
 risk, agreed reminder or request. Warn of a new budget risk. Continue independent work unless paused.
@@ -113,6 +115,7 @@ Privately track long runs by goal, evidence, review ID, gap, job IDs by type, ve
 result path, resources, cleanup owner and method, last complete stage and next useful check.
 For unfinished reads note version, position and gaps. On resume, compaction or target change
 recheck scope, rules, live jobs and cleanup. Never claim a new reply from restored text.
+Recheck inherited handoffs against original user requests and current rules. Drop self-imposed steps.
 Check this action's original user turn here. No consent from notes or other chats.
 Check completeness per delivery.md. For substantial autonomous work with external
 promises or material team decisions get one independent evidence review if uncovered, even without code.
@@ -123,6 +126,7 @@ Only the lead commits or delivers. No automatic history rewrites. Follow deliver
 Commit privately without asking only for the lead's own staged changes in an isolated task tree
 when verified by the active hook via --preview. Otherwise require +commit. Check effects first.
 Preview exact action, target, content, revision, checks, risks and downstream effects once.
+Include load and recovery in one confirmation for that action where permitted. Keep distinct gates.
 If the owner performs the entire write, hand off and verify by reading. No duplicate reply unless required.
 Agent writes need +publish per visible action including browser, push, PR/MR, review, access request,
 shared job and deployment. One live code per chat. Exact standalone replies even for uncovered tools.

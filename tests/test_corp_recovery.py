@@ -70,7 +70,8 @@ class TestCorpRecovery(corp.CorpCase):
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)
         for clause in ("founder's requests and decisions", "files changed", "each failing test",
-                       "background commands", "Omit secrets and approval codes", "last verified stage"):
+                       "background commands", "Omit secrets and approval codes", "last verified stage",
+                       "Distinguish user or service requirements from proposed steps"):
             self.assertIn(clause, p.stdout)
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS system aliases")
@@ -151,15 +152,27 @@ class TestCorpRecovery(corp.CorpCase):
             text = " ".join(self.start(host, "resume").split())
             self.assertIn("owner performs the entire write", text)
             self.assertIn("Do not ask for a receipt you can read", text)
+            self.assertIn("Recheck inherited handoffs", text)
+            self.assertIn("one confirmation for that action", text)
         guides = BIN.parent / "corp"
         delivery = " ".join((guides / "delivery.md").read_text().split())
         for clause in ("shared autosave", "Never invent a tool call", "one live code",
-                       "before directing another click"):
+                       "before directing another click", "one explicit reply per action",
+                       "Read back the saved ID", "reviewed overrides"):
             self.assertIn(clause, delivery)
         experiments = " ".join((guides / "experiments.md").read_text().split())
         for clause in ("observe.py", "all relevant pages", "separate form fields",
                        "Back off on unchanged state", "expected publication stage"):
             self.assertIn(clause, experiments)
+
+    def test_remote_shell_refusal_does_not_send_the_owner_back_to_the_same_command(self):
+        for host in ("codex", "claude"):
+            for command in ("ssh host status", "/usr/bin/ssh host"):
+                with self.subTest(host=host, command=command):
+                    refusal = self.preview(host, "Bash", {"command": command})
+                    self.assertIn("SSH", refusal)
+                    self.assertNotIn("separate direct command", refusal)
+                    self.assertNotIn("+publish", refusal)
 
 
 class TestObservedReceipts(unittest.TestCase):
