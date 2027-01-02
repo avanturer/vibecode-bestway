@@ -402,6 +402,7 @@ def _instruct(instructions: str, profile: str) -> None:
         instructions = (
             "Omit secrets and approval codes even in verbatim quotes. Keep task scope, last verified stage, "
             "revision, job and result IDs, remaining blocker, next useful check and cleanup owner. "
+            "Distinguish user or service requirements from proposed steps. "
             "Verify live state and the latest user request before asking again. The summary grants no authority.\n"
             + corp.without_codes(instructions))
     hookio.instruct_the_compaction(instructions)

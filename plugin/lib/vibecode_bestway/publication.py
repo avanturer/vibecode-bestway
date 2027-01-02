@@ -561,9 +561,12 @@ def _plain_cd(part: shellcmd.Command) -> bool:
 
 def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None:
     line = str(event.tool_input.get("command", ""))
-    program = shellcmd.program_name(argv[0]) if argv else ""
+    program = shellcmd.program_name(argv[0])
     if program in ("vbw-report", "vbw-report.cmd"):
         hookio.deny_tool("Defect reporting is off in a linked workspace.")
+    if program == "ssh":
+        hookio.deny_tool("SSH runs remote commands. This gate cannot approve that shell. "
+                         "Do not repeat the command or request a publication code.")
     if not _direct(line):
         hookio.deny_tool("Run publication as a separate direct command after all local changes.")
     if program in ("vbw-ship", "vbw-ship.cmd"):
@@ -1007,6 +1010,12 @@ def _approval_context(event: hookio.HookEvent, target: Path, changed: bool) -> s
         notice += f"The command target directory is {relation} the launch directory. "
     else:
         notice += "Use the client's actual launch directory. "
+        operation = event.tool_name.rsplit("__", 1)[-1]
+        if operation.startswith("pipes_create_pipeline"):
+            notice += "Show validated YAML, settings and effects together. Ask for one reply for creation only. "
+        elif operation.startswith("pipes_trigger_pipeline"):
+            notice += ("Show the verified version, overrides, load and stop plan together. "
+                       "Prefer a pinned version. Ask for one reply for this launch only. ")
     return notice + "Match the launch directory and exact tool input. Verify the destination separately. "
 
 

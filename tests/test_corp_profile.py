@@ -171,7 +171,7 @@ class TestCorp(CorpCase):
         ctx = self.ctx()
         store.tier_b(ctx, "profile.json").unlink()
         self.assertEqual(config.profile(ctx), "corp")
-        self.assertIn(str(self.rules), self.cli("vbw", "profile"))
+        self.assertIn(str(self.rules.resolve()), self.cli("vbw", "profile"))
         self.event("claude", "setup", "Setup")
         (self.repo / ".env").write_text("PRIVATE=example")
         (self.repo / ".worktreeinclude").write_text(".env")
@@ -688,7 +688,7 @@ class TestCorp(CorpCase):
         self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
         tree = self.tmp / "feature"
         git(["worktree", "add", "-qb", "feature", str(tree)], self.repo)
-        rules_path = json.dumps(str(self.rules), ensure_ascii=False)
+        rules_path = json.dumps(str(self.rules.resolve()), ensure_ascii=False)
         for host in ("claude", "codex"):
             for self.repo, source in product((self.outer, self.main_root, tree), ("startup", "resume", "compact")):
                 text = self.event(host, "session-start", "SessionStart", source=source)["additionalContext"]

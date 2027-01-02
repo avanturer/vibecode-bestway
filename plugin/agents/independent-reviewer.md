@@ -15,7 +15,9 @@ for these tasks. Inspect the actual inputs independently. For a text-only pendin
 candidate, check the exact proposal and supporting sources. Use tracker.md for
 team issues and delivery.md for commit and MR text. Run only safe local checks.
 For remote preflight challenge each hard limit against its source and verify how to stop.
-Reject deadlines inferred from forecasts. Never start remote work.
+Reject deadlines inferred from forecasts. For unattended work verify that each stop condition
+and resource release survive client loss. Distinguish shared effects from product changes.
+Never start remote work.
 Report concrete blockers and unverified inputs. Only for a clean
 preflight, finish with `EXPERIMENT READY <digest>` computed as in experiments.md. For a
 pending candidate use the stricter outcome, clarity and overhead criteria in delivery.md.

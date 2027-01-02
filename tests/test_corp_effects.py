@@ -12,6 +12,33 @@ HOSTS = ("codex", "claude")
 
 
 class TestEffects(corp.CorpCase):
+    def test_pipeline_registration_and_execution_each_take_one_exact_reply(self):
+        create = "mcp__pipeline_service__pipes_create_pipeline_version_from_dsl"
+        trigger = "mcp__pipeline_service__pipes_trigger_pipeline_version"
+        read = "mcp__pipeline_service__pipes_get_pipeline"
+        spec = {"pipeline_id": "graph", "yaml_spec": "tasks: []", "description": "offline"}
+        launch = {"pipeline_version_id": "v6", "config": "workers: 4"}
+        for host in HOSTS:
+            def invoke(tool, data):
+                return self.event(host, "pre-tool", "PreToolUse", tool_name=tool, tool_input=data)
+
+            for tool, data, field in ((create, spec, "YAML"), (trigger, launch, "overrides")):
+                with self.subTest(host=host, tool=tool):
+                    shown = self.preview(host, tool, data)
+                    self.assertIn(field, shown)
+                    self.assertIn("one reply", shown)
+                    code = shown.splitlines()[-1]
+                    self.assertRegex(code, r"^\+publish [0-9a-f]{12}$")
+                    self.approve(host, code)
+                    self.assertNotEqual(invoke(read, {"pipeline_id": "graph"}).get("permissionDecision"), "deny")
+                    self.assertNotEqual(invoke(tool, data).get("permissionDecision"), "deny")
+                    self.assertEqual(invoke(tool, data).get("permissionDecision"), "deny")
+                    self.approve(host, "cancel")
+            for change in ({"pipeline_version_id": "v7"}, {"config": "workers: 8"}):
+                self.approve(host, self.preview(host, trigger, launch).splitlines()[-1])
+                self.assertEqual(invoke(trigger, dict(launch, **change)).get("permissionDecision"), "deny")
+                self.approve(host, "cancel")
+
     def test_reads_stay_local_while_visible_operations_need_a_single_grant(self):
         self.cli("vbw", "profile", "corp", "--workspace", str(self.outer))
         reads = ("itc__teams_duty_list_all_count", "itc__teams_get_team_by_name",

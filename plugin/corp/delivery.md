@@ -233,6 +233,13 @@ remain. Do available checks yourself. Preserve personal review and approval.
   before directing another click or asking for a link. If uncertain, reconcile first.
 - Each agent write visible to others requires a separate +publish after preview,
   even in the browser. Shared registration and launch are distinct actions.
+  Use one preview and one explicit reply per action for both Bestway and the
+  connector where permitted. Include workload, expected records, stop conditions
+  and recovery in the launch decision. Keep any mandatory separate controls.
+  Show the validated definition and settings before saving. Check who consumes
+  the latest version. Read back the saved ID and effective settings. Prefer
+  launching that exact version with reviewed overrides. Hold on drift.
+  Leave personal execution to the owner only where explicitly required.
   Check actual remote state before retrying an uncertain action. Never reuse
   consumed approval. If hooks are unavailable, disclose the gap. Leave a draft
   when required authority cannot be verified.

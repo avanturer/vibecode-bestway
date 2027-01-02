@@ -1,5 +1,15 @@
 # Changelog
 
+## v6.1.0
+
+- Corp distinguishes private work, shared offline runs and changes to a live
+  service. Combine resource review and the required launch decision. Keep
+  registration separate and recheck the saved version before starting it.
+- Recheck inherited manual steps after recovery. For unattended work verify
+  stop conditions across disconnects and check children after cancellation.
+- SSH refusals no longer suggest repeating a standalone command. Remote shell
+  access and connector permissions are unchanged.
+
 ## v6.0.0
 
 - Breaking change for corp. ChatZone is read-only. More shared pipeline,
